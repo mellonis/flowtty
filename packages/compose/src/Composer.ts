@@ -6,6 +6,7 @@ import {
   type TerminalColorScheme,
 } from '@flowtty/core';
 import { composeBuffers, type BufferLayer } from './composeBuffers.js';
+import { routePointer, type SurfaceKey } from './routing.js';
 import type { ComposerOptions, Rect, RegionSize, SurfaceSpec } from './types.js';
 
 // One id per surface process-wide, so a log line naming an id stays unambiguous
@@ -91,12 +92,26 @@ export interface Composer {
  */
 interface Entry {
   readonly surface: ComposerSurface;
+  /**
+   * The surface whose tree owns this entry's content and hears its input. A
+   * base entry is its own target. An overlay is its own target for now — its
+   * content is still rendered by a root mounted on its surface — while `opener`
+   * records the lineage a portal (a later task) uses to retarget input at the
+   * opener's tree without touching routing.
+   */
+  readonly inputTarget: ComposerSurface;
+  /** The entry this overlay was opened from; null for a base region. */
+  readonly opener: Entry | null;
   /** Base regions sit in a band below every overlay; overlays have an opener. */
   readonly overlay: boolean;
-  /** Claims are a property of an entry; the topmost claimed one is active. */
-  readonly claim: boolean;
+  /** Claims are a property of an entry; the topmost claimed one is active.
+   *  The break-glass chord clears it, which is the whole of "release". */
+  claim: boolean;
   /** Dim the cells below this entry before painting it. */
   readonly scrim: boolean;
+  /** The region's live geometry — the one rect composition clips to and
+   *  routing maps through, never a snapshot. */
+  region(): Rect;
 }
 
 // An empty buffer for scrim layers: the dim is their whole effect, and their
@@ -133,6 +148,14 @@ class ComposerImpl implements Composer {
   /** True while the outer backend has a listener installed for this composer. */
   private keySourceAttached = false;
   private outerKeyUnsub: (() => void) | undefined;
+  /**
+   * The break-glass state: the chord a claim last consumed and when. Kept as a
+   * timestamp rather than a timer — the same window with nothing to clean up on
+   * dispose, and a different chord or a topology change simply replaces it.
+   */
+  private lastConsumedChord: { signature: string; at: number } | null = null;
+  /** The surface the pointer was last routed to, for a coordinate-less mouseleave. */
+  private lastPointerTarget: ComposerSurface | null = null;
 
   constructor(outer: Backend, options: ResolvedOptions) {
     this.outer = outer;
@@ -149,9 +172,12 @@ class ComposerImpl implements Composer {
     // the band's top, so it still paints over earlier base regions.
     this.entries.splice(this.baseBandEnd(), 0, {
       surface,
+      inputTarget: surface,
+      opener: null,
       overlay: false,
       claim: false,
       scrim: false,
+      region: () => surface.regionRect(),
     });
     if (this.focusedSurface === null) this.focusedSurface = surface;
     return surface;
@@ -173,10 +199,17 @@ class ComposerImpl implements Composer {
     const at = opener.overlay ? openerIndex + 1 : this.baseBandEnd();
     this.entries.splice(at, 0, {
       surface,
+      // The overlay's content is still a root mounted on its own surface, so
+      // that root is the input target; a portal retargets this at the opener.
+      inputTarget: surface,
+      opener,
       overlay: true,
       claim: spec.claim === true,
       scrim: spec.scrim === true,
+      region: () => surface.regionRect(),
     });
+    // A new claim is a new chord context; never pair a press from before it.
+    this.lastConsumedChord = null;
     return surface;
   }
 
@@ -197,6 +230,8 @@ class ComposerImpl implements Composer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.lastConsumedChord = null;
+    this.lastPointerTarget = null;
     this.unsubResize?.();
     this.unsubResize = undefined;
     this.outerKeyUnsub?.();
@@ -225,8 +260,11 @@ class ComposerImpl implements Composer {
     if (index === -1) return;
     this.entries.splice(index, 1);
     if (this.focusedSurface === surface) this.focusedSurface = this.entries[0]?.surface ?? null;
+    if (this.lastPointerTarget === surface) this.lastPointerTarget = null;
     // A removed entry's claim is gone with it: the topmost claim still in the
     // list becomes active on the next key, no separate hand-over to forget.
+    // The chord context changes with the topology too.
+    this.lastConsumedChord = null;
     this.updateKeySubscription();
     this.scheduleCompose();
   }
@@ -249,7 +287,7 @@ class ComposerImpl implements Composer {
     if (this.disposed) return;
     const wanted = this.entries.some((entry) => entry.surface.hasKeyHandlers());
     if (wanted && !this.keySourceAttached) {
-      const unsubscribe = this.outer.onKey?.((key) => this.deliverKey(key));
+      const unsubscribe = this.outer.onKey?.((key) => this.handleKey(key));
       if (unsubscribe !== undefined) {
         this.keySourceAttached = true;
         this.outerKeyUnsub = unsubscribe;
@@ -262,20 +300,92 @@ class ComposerImpl implements Composer {
   }
 
   /**
-   * The keyboard claim gate. The topmost claimed entry is the only surface (or,
-   * without a claim, the focused surface) that hears a key: everything strictly
-   * below a claim receives nothing — inert by withheld delivery, not by a flag.
-   * Pointer/wheel/backdrop routing is the routing layer's job; it reads the same
-   * entry list.
+   * The one outer key handler: the two axes stay apart. A keyboard key goes to
+   * the topmost claim (else the focused surface), and its consumption — and
+   * only a strict `true` — is returned to the backend so its own Ctrl+C /
+   * Ctrl+Z default fires exactly when nobody took the key. A pointer key goes
+   * to whatever region is under the pointer, never to the keyboard target.
    */
-  private deliverKey(key: Key): boolean {
+  private handleKey(key: Key): boolean {
     if (this.disposed) return false;
+    if (key.name === 'mouseleave') {
+      // No coordinates to route by: clear the hover of whoever last had the
+      // pointer. A leave is bookkeeping, not an app interaction — but a region
+      // a claim made inert still hears nothing, hover included.
+      const target = this.lastPointerTarget;
+      this.lastPointerTarget = null;
+      if (target === null) return false;
+      const claimIndex = this.activeClaimIndex();
+      if (claimIndex !== -1) {
+        const live = this.entries.slice(claimIndex).some((entry) => entry.inputTarget === target);
+        if (!live) return false;
+      }
+      return target.deliverKey(key);
+    }
+    if (key.x !== undefined && key.y !== undefined) return this.deliverPointer(key);
+    return this.deliverKeyboard(key);
+  }
+
+  /**
+   * Pointer routing reads the pointer's position, not the keyboard claim. The
+   * result names the entry's input target; the click is mapped into that
+   * surface's local coordinates. A wheel may never become a backdrop event:
+   * inert territory drops it outright, while a click there is the claim's
+   * backdrop (the app decides whether it dismisses).
+   */
+  private deliverPointer(key: Key): boolean {
+    const result = routePointer(this.entries, this.screenSize(), key.x!, key.y!);
+    if (result.kind === 'drop' || result.surface === null) return false;
+    if (result.kind === 'backdrop' && isWheel(key)) return false;
+    // Every routing target is one of this composer's own surfaces; the public
+    // `Surface` is the shared shape routing may name.
+    const target = result.surface as ComposerSurface;
+    const local: SurfaceKey = result.kind === 'backdrop'
+      ? { ...key, x: result.local.x, y: result.local.y, backdrop: true }
+      : { ...key, x: result.local.x, y: result.local.y };
+    const consumed = target.deliverKey(local);
+    this.lastPointerTarget = target;
+    return consumed;
+  }
+
+  /**
+   * Keyboard delivery: the topmost claim owns the keyboard, else the focused
+   * surface. Everything strictly below a claim hears nothing — inert by
+   * withheld delivery, never by a flag on the tree.
+   */
+  private deliverKeyboard(key: Key): boolean {
     const claimIndex = this.activeClaimIndex();
-    const target = claimIndex === -1
-      ? this.focusedSurface
-      : this.entries[claimIndex]!.surface;
-    if (target === null) return false;
-    return target.deliverKey(key);
+    if (claimIndex === -1) {
+      // No claim, no trap to escape: the break-glass state is meaningless.
+      this.lastConsumedChord = null;
+      return this.focusedSurface?.deliverKey(key) ?? false;
+    }
+    const entry = this.entries[claimIndex]!;
+    const consumed = entry.inputTarget.deliverKey(key);
+    if (!consumed) {
+      // A press the claim let through breaks the double-press sequence.
+      this.lastConsumedChord = null;
+      return false;
+    }
+    // Only a control chord arms the break-glass: a typed character double
+    // cannot release a modal's claim just because the user types fast.
+    if (!this.options.breakGlass || !isChord(key)) return true;
+
+    // Break-glass: the SAME chord consumed twice inside the window releases
+    // the claim — close nothing, just stop claiming, so everything below stops
+    // being inert and the next unconsumed Ctrl+C reaches the backend default.
+    // The second press is still delivered (the claim "consumed" it); what the
+    // composer swallows is the backend's action for it.
+    const signature = chordSignature(key);
+    const now = Date.now();
+    const previous = this.lastConsumedChord;
+    if (previous !== null && previous.signature === signature && now - previous.at <= this.options.breakGlassMs) {
+      entry.claim = false;
+      this.lastConsumedChord = null;
+      return true;
+    }
+    this.lastConsumedChord = { signature, at: now };
+    return true;
   }
 
   // Index of the topmost claimed entry, or -1 when nothing claims the keyboard.
@@ -533,17 +643,18 @@ class ComposerSurface implements Surface {
   }
 
   /**
-   * Internal: hand one key to this surface's subscribers. Only the composer
-   * calls this, and only while the surface is the active claim or the focused
-   * surface — that is the whole of "inert": no handler is ever reached.
+   * Internal: hand one key to this surface's subscribers, stopping at the first
+   * that consumes it — the same dispatch order `makeKeySource` uses inside a
+   * root. Only the composer calls this, and only while the surface is the
+   * active claim, the focused surface, or the input target under the pointer —
+   * that is the whole of "inert": no handler is ever reached.
    */
   deliverKey(key: Key): boolean {
     if (!this.alive) return false;
-    let consumed = false;
     for (const handler of [...this.keyHandlers]) {
-      if (handler(key) === true) consumed = true;
+      if (handler(key) === true) return true;
     }
-    return consumed;
+    return false;
   }
 
   /** Internal: the region in screen coordinates — the layer's clip and origin. */
@@ -739,4 +850,23 @@ function contentWidth(buffer: Buffer): number {
     }
   }
   return width;
+}
+
+// The wheel is the only pointer gesture that may never become a backdrop event:
+// modality makes everything below a claim deaf, wheels included.
+function isWheel(key: Key): boolean {
+  return key.name === 'wheelup' || key.name === 'wheeldown';
+}
+
+// The break-glass chord's shape: a control chord, per `docs/input.md` — a key
+// with Ctrl or Meta, never a typed character. A fast typist inside a modal must
+// not release its claim by pressing the same letter twice.
+function isChord(key: Key): boolean {
+  return key.ctrl || key.meta;
+}
+
+// Identity of a chord for the break-glass window: the key and its modifiers.
+// A plain letter and Ctrl+letter are different chords, as they should be.
+function chordSignature(key: Key): string {
+  return `${key.name}${key.ctrl ? ':ctrl' : ''}${key.meta ? ':meta' : ''}${key.shift ? ':shift' : ''}`;
 }

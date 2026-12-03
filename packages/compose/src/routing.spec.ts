@@ -1,0 +1,277 @@
+import { createElement } from 'react';
+import { describe, expect, test } from 'vitest';
+import { Box, Text, render, useInput } from '@flowtty/react';
+import { TestBackend, flush, flushAsync } from '@flowtty/core/testing';
+import type { Key } from '@flowtty/core';
+import { createComposer } from './index.js';
+import type { SurfaceKey } from './routing.js';
+
+// A region's root: painted text plus a key ledger. `consume` makes it a
+// keyboard owner (a modal that swallows everything) — no tree is ever told it
+// is inert; delivery alone decides that.
+function Probe({ label, seen, consume }: { label: string; seen: Key[]; consume?: (key: Key) => boolean }) {
+  useInput((key) => {
+    seen.push(key);
+    return consume?.(key);
+  });
+  return createElement(Box, null, createElement(Text, null, label));
+}
+
+const full = { kind: 'rect' as const, rect: { left: 0, top: 0, width: 20, height: 4 } };
+const names = (keys: readonly Key[]): (string | undefined)[] => keys.map((key) => key.name);
+const backdrop = (key: Key): boolean | undefined => (key as SurfaceKey).backdrop;
+
+describe('input routing', () => {
+  test('a click goes to the topmost region under the cursor, in local coordinates', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const lower = composer.surface({ size: full });
+    const upper = composer.surface({ size: { kind: 'rect', rect: { left: 5, top: 1, width: 10, height: 2 } } });
+    const lowerKeys: Key[] = [];
+    const upperKeys: Key[] = [];
+
+    const lowerRoot = await render(createElement(Probe, { label: 'LOWER', seen: lowerKeys }), lower);
+    const upperRoot = await render(createElement(Probe, { label: 'UPPER', seen: upperKeys }), upper);
+
+    try {
+      await flushAsync(outer);
+      // (7, 2) is inside both regions; the upper one paints last, so it wins.
+      outer.mouse('down', 7, 2);
+      await flush();
+
+      expect(upperKeys.map((key) => [key.name, key.x, key.y])).toEqual([['mousedown', 2, 1]]);
+      expect(lowerKeys).toEqual([]);
+    } finally {
+      upperRoot.unmount();
+      lowerRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('a click on the scrim reaches the claiming overlay as a backdrop event', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    // A claimed modal at (5, 1) — the rest of the screen is its scrim.
+    const overlay = composer.overlay({
+      opener: base,
+      claim: true,
+      size: { kind: 'rect', rect: { left: 5, top: 1, width: 10, height: 2 } },
+    });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(createElement(Probe, { label: 'MODAL', seen: modalKeys }), overlay);
+
+    try {
+      await flushAsync(outer);
+      // (2, 3) is over the base surface, which the claim makes inert: the event
+      // goes to the claiming entry as a backdrop, mapped into ITS region.
+      outer.mouse('down', 2, 3);
+      await flush();
+
+      expect(modalKeys.map((key) => ({ name: key.name, x: key.x, y: key.y, backdrop: backdrop(key) })))
+        .toEqual([{ name: 'mousedown', x: -3, y: 2, backdrop: true }]);
+      expect(baseKeys).toEqual([]);
+
+      // Inside the claim's own region the same click carries no backdrop flag.
+      outer.mouse('down', 6, 2);
+      await flush();
+      expect([modalKeys[1]!.x, modalKeys[1]!.y]).toEqual([1, 1]);
+      expect(backdrop(modalKeys[1]!)).toBeUndefined();
+      expect(baseKeys).toEqual([]);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('a wheel over an inert region is dropped', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    const overlay = composer.overlay({
+      opener: base,
+      claim: true,
+      size: { kind: 'rect', rect: { left: 0, top: 0, width: 5, height: 1 } },
+    });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(createElement(Probe, { label: 'MODAL', seen: modalKeys }), overlay);
+
+    try {
+      await flushAsync(outer);
+      // Modality makes everything below deaf, wheels included: the wheel on the
+      // inert base is dropped, not rerouted as a backdrop the way a click is.
+      expect(outer.press({ name: 'wheeldown', x: 10, y: 3, count: 2 })).toBe(false);
+      await flush();
+      expect(baseKeys).toEqual([]);
+      expect(modalKeys).toEqual([]);
+
+      // The same wheel inside the claim still lands — the drop is inertness,
+      // not wheels in general.
+      outer.wheel('down', 1, 0, 2);
+      await flush();
+      expect(modalKeys.map((key) => [key.name, key.count])).toEqual([['wheeldown', 2]]);
+      expect(baseKeys).toEqual([]);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test("a wheel at one region's edge never reaches the neighbour", async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 10, height: 4 } } });
+    const right = composer.surface({ size: { kind: 'rect', rect: { left: 10, top: 0, width: 10, height: 4 } } });
+    const leftKeys: Key[] = [];
+    const rightKeys: Key[] = [];
+
+    const leftRoot = await render(createElement(Probe, { label: 'LEFT', seen: leftKeys }), left);
+    const rightRoot = await render(createElement(Probe, { label: 'RIGHT', seen: rightKeys }), right);
+
+    try {
+      await flushAsync(outer);
+      // Column 9 is the left region's last cell: one gesture, one surface, and
+      // its coalesced count is not split across the boundary.
+      outer.wheel('down', 9, 0, 3);
+      await flush();
+      expect(leftKeys.map((key) => [key.name, key.x, key.y, key.count])).toEqual([['wheeldown', 9, 0, 3]]);
+      expect(rightKeys).toEqual([]);
+
+      // Column 10 opens the right region; the left hears nothing more.
+      outer.wheel('up', 10, 0);
+      await flush();
+      expect(rightKeys.map((key) => [key.name, key.x, key.y, key.count])).toEqual([['wheelup', 0, 0, 1]]);
+      expect(leftKeys).toHaveLength(1);
+    } finally {
+      rightRoot.unmount();
+      leftRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('an unconsumed key returns falsy to outer.onKey', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+
+    try {
+      await flushAsync(outer);
+      expect(outer.press({ name: 'x' })).toBe(false);
+      expect(names(baseKeys)).toEqual(['x']);
+    } finally {
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('a consumed key returns true', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    // A claiming modal that swallows every key: the composer must relay that
+    // consumption to the outer backend as a strict `true`.
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(
+      createElement(Probe, { label: 'MODAL', seen: modalKeys, consume: () => true }),
+      overlay,
+    );
+
+    try {
+      await flushAsync(outer);
+      expect(outer.press({ name: 'a' })).toBe(true);
+      expect(names(modalKeys)).toEqual(['a']);
+      expect(baseKeys).toEqual([]);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('a typed key pressed twice does not break the glass', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(
+      createElement(Probe, { label: 'MODAL', seen: modalKeys, consume: () => true }),
+      overlay,
+    );
+
+    try {
+      await flushAsync(outer);
+      // The break-glass chord's shape is a control chord (docs/input.md): a
+      // modal that consumes typing must not lose its claim to a fast typist.
+      expect(outer.press({ name: 'a' })).toBe(true);
+      expect(outer.press({ name: 'a' })).toBe(true);
+      expect(outer.press({ name: 'b' })).toBe(true);
+      expect(names(modalKeys)).toEqual(['a', 'a', 'b']);
+      expect(baseKeys).toEqual([]);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('the break-glass chord releases the claim and swallows the chord, the next Ctrl+C falls through', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    // The trap: a surface that consumes everything, terminal chords included.
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(
+      createElement(Probe, { label: 'MODAL', seen: modalKeys, consume: () => true }),
+      overlay,
+    );
+
+    try {
+      await flushAsync(outer);
+      // The claim consumes the chord; pressing it again inside the window
+      // releases the claim instead of letting the terminal be trapped.
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      expect(modalKeys.filter((key) => key.ctrl && key.name === 'c')).toHaveLength(2);
+
+      // Nothing closed: the modal is still painted, but the base is live again
+      // and nobody consumes the next Ctrl+C — it falls through to the outer
+      // default (falsy), which is what would exit.
+      expect(outer.lastFrame.split('\n')[0]!.startsWith('MODAL')).toBe(true);
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(false);
+      expect(baseKeys.map((key) => [key.name, key.ctrl])).toContainEqual(['c', true]);
+      expect(modalKeys).toHaveLength(2);
+
+      // Release means everything below stops being inert, not only the chord.
+      outer.press({ name: 'q' });
+      expect(names(baseKeys)).toContain('q');
+      expect(modalKeys).toHaveLength(2);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+});

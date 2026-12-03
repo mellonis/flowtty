@@ -206,12 +206,24 @@ describe('overlay stack', () => {
       await flush();
       expect(baseKeys).toEqual(['a']);
 
+      // The other half of this test's name: a pointer over the inert base is
+      // not delivered to it either. The claim hears it as a backdrop (and has
+      // no handler), so the region below sees no pointer event at all.
+      outer.mouse('down', 10, 3);
+      await flush();
+      expect(baseKeys).toEqual(['a']);
+
       // After close() the base is live again — no tree flag was ever touched.
       overlay.close();
       await flushAsync(outer);
       outer.press({ name: 'c' });
       await flush();
       expect(baseKeys).toEqual(['a', 'c']);
+
+      // ...pointer events included: the same click now reaches the base root.
+      outer.mouse('down', 5, 0);
+      await flush();
+      expect(baseKeys).toEqual(['a', 'c', 'mousedown']);
     } finally {
       overlayRoot?.unmount();
       baseRoot.unmount();

@@ -24,9 +24,9 @@ export interface SurfaceSpec {
 /** Options for `createComposer()`. */
 export interface ComposerOptions {
   /**
-   * Release the keyboard claim when a chord is consumed twice in quick
-   * succession, so a surface that swallows everything cannot trap the
-   * terminal. On by default; wired with input routing.
+   * Release the keyboard claim when the same control chord (Ctrl/Meta, never a
+   * typed character) is consumed twice in quick succession, so a surface that
+   * swallows everything cannot trap the terminal. On by default.
    */
   breakGlass?: boolean;
   /** The window for the break-glass chord, in milliseconds. Default 400. */
