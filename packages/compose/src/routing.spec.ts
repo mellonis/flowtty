@@ -274,4 +274,46 @@ describe('input routing', () => {
       composer.dispose();
     }
   });
+
+  test('the break-glass chord also unfocuses a trapping overlay, so the next Ctrl+C falls through', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    // The hostage scene: a consume-all modal that ALSO holds focus. Releasing
+    // its claim is only half the escape if every later key still lands on it.
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(
+      createElement(Probe, { label: 'MODAL', seen: modalKeys, consume: () => true }),
+      overlay,
+    );
+
+    try {
+      await flushAsync(outer);
+      composer.focus(overlay);
+      expect(composer.focused).toBe(overlay);
+
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+
+      // Focus reveals what the claim covered: it sits on the topmost entry
+      // below the released one, not on the modal that was trapping the keys.
+      expect(composer.focused).toBe(base);
+      // Nothing closed — the modal is still painted ...
+      expect(outer.lastFrame.split('\n')[0]!.startsWith('MODAL')).toBe(true);
+
+      // ... but the chord now reaches a handler that does not consume it, so
+      // the outer default (exit) would fire.
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(false);
+      expect(baseKeys.map((key) => [key.name, key.ctrl])).toContainEqual(['c', true]);
+      expect(modalKeys).toHaveLength(2);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
 });

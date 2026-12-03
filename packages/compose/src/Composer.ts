@@ -382,6 +382,14 @@ class ComposerImpl implements Composer {
     if (previous !== null && previous.signature === signature && now - previous.at <= this.options.breakGlassMs) {
       entry.claim = false;
       this.lastConsumedChord = null;
+      // Releasing the claim is only half the escape if the app had focused
+      // the trapper: keyboard would still land on it with no claim left to
+      // gate. Focus reveals what the claim was covering — the topmost entry
+      // below. With nothing below (unreachable through the public API: an
+      // overlay always sits above at least one base region), focus stays put,
+      // since the composer's `focused` contract requires a surface.
+      const below = this.entries[claimIndex - 1];
+      if (below !== undefined) this.focusedSurface = below.surface;
       return true;
     }
     this.lastConsumedChord = { signature, at: now };
