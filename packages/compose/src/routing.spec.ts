@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { describe, expect, test } from 'vitest';
-import { Box, Text, render, useInput } from '@flowtty/react';
+import { Box, Text, Portal, render, useInput } from '@flowtty/react';
 import { TestBackend, flush, flushAsync } from '@flowtty/core/testing';
 import type { Key } from '@flowtty/core';
 import { createComposer } from './index.js';
@@ -313,6 +313,102 @@ describe('input routing', () => {
     } finally {
       modalRoot.unmount();
       baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  // The portal seam end to end: the modal's pixels come from the OPENER's
+  // tree (`<Portal>`), so the overlay entry owns no root and its input target
+  // is the opener's surface — routing agrees with where the content lives.
+  test('a click on a portaled modal reaches the opener tree, coordinates mapped through the surface origin', async () => {
+    const outer = new TestBackend(20, 6);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 6 } } });
+    // No root is ever mounted on this surface: the base's own tree paints it.
+    const modal = composer.overlay({
+      opener: base,
+      size: { kind: 'rect', rect: { left: 5, top: 2, width: 10, height: 3 } },
+    });
+    const clicks: string[] = [];
+    const seen: string[] = [];
+    function App() {
+      useInput((key: Key) => { seen.push(key.name); });
+      return createElement(
+        Box,
+        null,
+        createElement(Text, { onClick: () => clicks.push('base') }, 'BASE'),
+        createElement(
+          Portal,
+          { target: modal },
+          createElement(Text, { onClick: (key: Key) => clicks.push(`modal@${key.x},${key.y}`) }, 'MODAL'),
+        ),
+      );
+    }
+    const root = await render(createElement(App), base);
+
+    try {
+      await flushAsync(outer);
+      // Screen (6, 3) is inside the modal's region (and modal-local (1, 1)):
+      // the pointer follows the topmost region to the modal's ENTRY, the
+      // entry's input target is the opener's surface, and the opener's mouse
+      // walk maps the cell through the surface origin onto the portaled box.
+      outer.mouse('down', 6, 3);
+      outer.mouse('up', 6, 3);
+      await flush();
+      expect(clicks).toEqual(['modal@6,3']);
+
+      // Outside the portal footprint the same key stream reaches the opener's
+      // own content — the portaled subtree does not steal its base's cells.
+      outer.mouse('down', 1, 0);
+      outer.mouse('up', 1, 0);
+      await flush();
+      expect(clicks).toEqual(['modal@6,3', 'base']);
+      expect(seen).toEqual([]);
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+
+  test("a backdrop click under a portaled claim reaches the opener's input, not its boxes", async () => {
+    const outer = new TestBackend(20, 6);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 6 } } });
+    const modal = composer.overlay({
+      opener: base,
+      claim: true,
+      size: { kind: 'rect', rect: { left: 5, top: 2, width: 10, height: 3 } },
+    });
+    const clicks: string[] = [];
+    const seen: [string, boolean | undefined][] = [];
+    function App() {
+      useInput((key: Key) => { seen.push([key.name, backdrop(key)]); });
+      return createElement(
+        Box,
+        null,
+        createElement(Text, { onClick: () => clicks.push('base') }, 'BASE'),
+        createElement(
+          Portal,
+          { target: modal },
+          createElement(Text, { onClick: () => clicks.push('modal') }, 'MODAL'),
+        ),
+      );
+    }
+    const root = await render(createElement(App), base);
+
+    try {
+      await flushAsync(outer);
+      // (1, 0) is outside the claiming modal — its backdrop territory. It is
+      // the claiming tree's event to interpret (dismiss, ignore), and nothing
+      // below the claim is ever clicked: the positions the backdrop carries
+      // are not a hit-test against the base's content.
+      outer.mouse('down', 1, 0);
+      outer.mouse('up', 1, 0);
+      await flush();
+      expect(clicks).toEqual([]);
+      expect(seen).toEqual([['mousedown', true], ['mouseup', true]]);
+    } finally {
+      root.unmount();
       composer.dispose();
     }
   });

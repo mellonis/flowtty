@@ -1,18 +1,40 @@
 // Clicks and hover on the committed frame, delivered to host instances — the
-// mouse's counterpart of the selection controller. One `hitTest` per mouse
-// key; a click goes to the nearest box with `onClick` up the chain from the
-// topmost box under the cell, hover to every box with `onHoverChange` the
-// chain passes through, only on change. Boxes whose input scope is muted
+// mouse's counterpart of the selection controller. One hit walk per mouse key
+// (portal roots first, then the frame — mirroring what paints on top); a click
+// goes to the nearest box with `onClick` up the chain from the topmost box
+// under the cell, hover to every box with `onHoverChange` the chain passes
+// through, only on change. Boxes whose input scope is muted
 // (`inert`, the page under an open dialog) are skipped. React-free: the
 // adapter creates one, feeds it every key before its own subscribers, and
 // calls `observe()` after each paint. See docs/input.md (clicks and hover).
 import type { Key } from '../keys.js';
 import { hitTest, type HitBox } from './hitTest.js';
 import type { Container, Instance } from './host.js';
+import type { PortalSurfaceHit } from './portalTarget.js';
+
+// Shared empties for the optional mouse host fields — a no-portal tree
+// allocates nothing per hit.
+const ZERO = { x: 0, y: 0 };
+const EMPTY_PORTALS: readonly PortalSurfaceHit[] = [];
 
 export interface MouseHost {
   /** The laid-out tree, hit-tested when a key arrives. */
   container: Container;
+  /**
+   * This tree's portal roots — subtrees laid out against another surface and
+   * painted into it (`<Portal>`). Hit-tested before the frame, topmost first:
+   * their contents paint above their target's base, and the walk mirrors that
+   * paint order. Absent (or empty) for a tree with no portals — the only walk
+   * is the frame's, exactly as before.
+   */
+  portals?: () => readonly PortalSurfaceHit[];
+  /**
+   * Where the root's own frame sits on the screen — the same space
+   * `PortalTarget.origin()` reports. Pointer keys arrive in the root's frame
+   * coordinates; portal hit-tests map them through both. Absent means (0, 0)
+   * (a root that owns the whole screen).
+   */
+  origin?: () => { x: number; y: number };
 }
 
 // A hit chain with the muted boxes taken out — and everything under a muted
@@ -55,6 +77,11 @@ export class MouseController {
    * it, the release that fires it): the caller withholds it from subscribers.
    */
   handle(key: Key): boolean {
+    // A backdrop event is the claim's, not a position in any content (it is
+    // outside the claim's region by definition): it belongs to the tree's
+    // input handlers, which see `backdrop`, never to a box `onClick`. Only a
+    // composing layer sets the flag; a plain key is untouched by this.
+    if ((key as Key & { backdrop?: boolean }).backdrop === true) return false;
     switch (key.name) {
       case 'mousedown': return this.press(key);
       case 'mousedrag': this.armed = null; return false;
@@ -77,10 +104,32 @@ export class MouseController {
     this.setHovered([]);
   }
 
+  /**
+   * The hit chain at a frame cell, portals first: a portal's contents paint
+   * above their target's base, so the walk tries the portal roots topmost
+   * first (reverse paint order — the draw pass's list order) and the frame
+   * below. Coordinates are the root's frame cells; a portal's contents live
+   * in their target's space, so the point is mapped through the two origins
+   * (`backendOrigin` and `target.origin?.()` — both screen placement).
+   */
+  private chainAt(x: number, y: number): readonly HitBox[] {
+    const portals = this.host.portals?.() ?? EMPTY_PORTALS;
+    if (portals.length > 0) {
+      const self = this.host.origin?.() ?? ZERO;
+      for (let i = portals.length - 1; i >= 0; i--) {
+        const { container, target } = portals[i]!;
+        const at = target.origin?.() ?? ZERO;
+        const chain = hitTest(container, x + self.x - at.x, y + self.y - at.y);
+        if (chain.length > 0) return chain;
+      }
+    }
+    return hitTest(this.host.container, x, y);
+  }
+
   private press(key: Key): boolean {
     this.armed = null;
     if (key.button !== 'left' || key.x === undefined || key.y === undefined) return false;
-    const target = topmostClickable(liveChain(hitTest(this.host.container, key.x, key.y)));
+    const target = topmostClickable(liveChain(this.chainAt(key.x, key.y)));
     if (target === null) return false;
     this.armed = { x: key.x, y: key.y, target };
     return true;
@@ -95,7 +144,7 @@ export class MouseController {
     // it from the tree (a list refreshed), or put a different box on top of the
     // same cell — the click must go only to the box that is still exactly what
     // the press armed, read fresh in case a re-render replaced its handler.
-    if (topmostClickable(liveChain(hitTest(this.host.container, key.x, key.y))) !== armed.target) return false;
+    if (topmostClickable(liveChain(this.chainAt(key.x, key.y))) !== armed.target) return false;
     const onClick = armed.target.props.onClick;
     if (onClick === undefined) return false;
     onClick(key);
@@ -104,7 +153,7 @@ export class MouseController {
 
   private moveTo(x: number, y: number): void {
     this.cell = { x, y };
-    this.setHovered(liveChain(hitTest(this.host.container, x, y)).filter((inst) => inst.props.onHoverChange !== undefined));
+    this.setHovered(liveChain(this.chainAt(x, y)).filter((inst) => inst.props.onHoverChange !== undefined));
   }
 
   // Tell the boxes that left, then the ones that entered. An instance that

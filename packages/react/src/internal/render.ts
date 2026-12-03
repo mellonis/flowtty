@@ -1,7 +1,8 @@
 import { createElement, type ReactNode } from 'react';
 import { UNKNOWN_COLOR_SCHEME, type Backend, type Buffer, type Key, type TerminalColorScheme } from '@flowtty/core';
-import { getYoga, computeLayout, contentHeight, paint, takeApplyCounts, MouseController, SelectionController, type Point } from '@flowtty/core/host';
+import { getYoga, computeLayout, contentHeight, paint, takeApplyCounts, MouseController, SelectionController, type Point, type PortalSurfaceHit } from '@flowtty/core/host';
 import { createRoot, type Root } from './reconciler.js';
+import { PortalLayout, PortalHostContext, type PortalHost } from './portal-layout.js';
 import { InputContext, type InputSource, type KeySubscriber } from '../context/inputContext.js';
 import { BackendContext } from '../context/backendContext.js';
 import { AbortContext } from '../context/abortContext.js';
@@ -146,6 +147,14 @@ export interface CopyEvent {
 // subscriber), or from `kill -INT`; in raw mode Ctrl-C is a key the backend handles.
 const TERMINATION_SIGNALS = ['SIGTERM', 'SIGHUP', 'SIGINT'] as const;
 
+// Where the root's own frame sits on the screen: (0, 0) unless the backend is
+// a composed region (a `Surface` exposes `origin()`). Pointer mapping into
+// portal roots reads it — the portal's `origin()` and this speak the same
+// screen coordinate space. Feature-detected; a plain backend has none.
+function backendOrigin(backend: Backend): { x: number; y: number } {
+  return (backend as Backend & { origin?: () => { x: number; y: number } }).origin?.() ?? { x: 0, y: 0 };
+}
+
 export interface RenderHandle {
   /** Unmount the tree and restore the terminal. Idempotent. */
   unmount(): void;
@@ -241,6 +250,28 @@ export async function render(
     const t1 = onFrame ? performance.now() : 0;
     const frame = paint(container, width, bounded ?? contentHeight(container));
     const t2 = onFrame ? performance.now() : 0;
+    // Portal roots: each `target.size()` is its own coordinate space — laid
+    // out in its own Yoga root, painted into `target.draw(...)`, never into
+    // the frame above. After the main paint, so the mouse walk below hits
+    // fresh portal layouts; the order between targets is the paint order the
+    // hit walk mirrors. A tree with no portals iterates an empty list: one
+    // skipped pass — no allocation, no re-layout.
+    let portalLayoutMs = 0;
+    let portalPaintMs = 0;
+    for (const { target, container: portalContainer } of portalLayout.list()) {
+      const { width: pWidth, height: pHeight } = target.size();
+      // As above: a non-finite height means an unbounded target; it must not
+      // reach paint(), which allocates width × height cells.
+      const pBounded = Number.isFinite(pHeight) ? pHeight : undefined;
+      const p0 = onFrame ? performance.now() : 0;
+      computeLayout(portalContainer, pWidth, pBounded);
+      const p1 = onFrame ? performance.now() : 0;
+      const portalFrame = paint(portalContainer, pWidth, pBounded ?? contentHeight(portalContainer));
+      const p2 = onFrame ? performance.now() : 0;
+      target.draw(portalFrame);
+      portalLayoutMs += p1 - p0;
+      portalPaintMs += p2 - p1;
+    }
     lastPaint = frame;
     // A selection over text that changed is a lie — the controller checks this
     // frame's cells against the ones it highlighted and drops it if they moved.
@@ -255,7 +286,16 @@ export async function render(
     overlayStale = false;
     if (onFrame) {
       const t3 = performance.now();
-      const stats: FrameStats = { commits: root.takeCommits(), ...takeApplyCounts(), layoutMs: t1 - t0, paintMs: t2 - t1, drawMs: t3 - t2 };
+      // The portal pass runs between the main paint and here, so its layout
+      // and paint are added to those phases and taken out of the time left
+      // for `backend.draw` (which includes nothing else but the observes).
+      const stats: FrameStats = {
+        commits: root.takeCommits(),
+        ...takeApplyCounts(),
+        layoutMs: t1 - t0 + portalLayoutMs,
+        paintMs: t2 - t1 + portalPaintMs,
+        drawMs: t3 - t2 - portalLayoutMs - portalPaintMs,
+      };
       runCallback(() => onFrame(stats));
     }
   };
@@ -303,7 +343,12 @@ export async function render(
     runCallback(() => options.onCopy?.({ text, delivered, source }));
   };
 
-  const { container, root } = createRoot(Yoga, draw);
+  // Every portal in this tree, one Yoga root per target: the draw pass above
+  // lays them out and paints them into their targets, and the mouse walk
+  // hit-tests them. A tree that portals nothing holds an empty registry.
+  const portalLayout: PortalLayout = new PortalLayout(Yoga);
+  const { container, root, createPortal } = createRoot(Yoga, draw);
+  const portalHost: PortalHost = { layout: portalLayout, createPortal };
 
   if (options.selection !== false) {
     selection = new SelectionController({
@@ -320,7 +365,16 @@ export async function render(
     });
   }
 
-  if (options.mouse !== false) mouse = new MouseController({ container });
+  if (options.mouse !== false) {
+    mouse = new MouseController({
+      container,
+      // Portal roots of THIS tree, hit-tested before the frame (their
+      // contents paint above their target's base), mapped through the
+      // target's screen origin. Same walk order as the draw pass's.
+      portals: (): readonly PortalSurfaceHit[] => portalLayout.list(),
+      origin: () => backendOrigin(backend),
+    });
+  }
 
   // If the backend provides a key source, wrap the tree in an InputContext
   // provider so useInput subscribers receive its keys (see makeKeySource for
@@ -520,7 +574,11 @@ export async function render(
   };
   const withApp = createElement(AppContext.Provider, { value: appApi }, withAbort);
   const withScheme = createElement(ColorSchemeProvider, { backend }, withApp);
-  const tree = createElement(TerminalSizeProvider, { backend }, withScheme);
+  // `<Portal>` reaches its own root's registry and reconciler through this;
+  // context follows React parentage, so portaled children keep everything the
+  // opener's tree provides (state, useInput, error boundaries).
+  const withPortals = createElement(PortalHostContext.Provider, { value: portalHost }, withScheme);
+  const tree = createElement(TerminalSizeProvider, { backend }, withPortals);
 
   root.render(tree);
   // Wait for the initial scheduled paint (via resetAfterCommit → queueMicrotask).

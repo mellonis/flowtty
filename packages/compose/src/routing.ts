@@ -20,8 +20,10 @@ export interface RouteEntry {
   readonly surface: Surface;
   /**
    * The surface whose tree owns the entry's content and therefore hears its
-   * input. It is the entry itself today; a portal (a later task) moves the
-   * content into the opener's tree, and only this field changes.
+   * input. It is the entry itself where the entry owns its content; an
+   * overlay whose content is portaled from another tree resolves to that
+   * tree's surface, and reads live so the answer tracks where the content
+   * lives (see `Entry.inputTarget`).
    */
   readonly inputTarget: Surface;
   /** Whether the entry claims the keyboard. */
@@ -34,7 +36,9 @@ export interface RouteEntry {
 export interface RouteResult {
   /** The surface whose subscribers hear it — the entry's input target. */
   surface: Surface | null;
-  /** The event position in that surface's local coordinates. */
+  /** The event position in that surface's local coordinates — the receiving
+   *  root's frame cells, which is the coordinate space its tree (and any
+   *  subtree it portaled elsewhere) reads pointer keys in. */
   local: { x: number; y: number };
   /**
    * `region` — the pointer is over a live region (the entry's own input
@@ -52,11 +56,18 @@ export interface RouteResult {
  * The two axes stay separate — pointer events follow the pointer, not the
  * keyboard claim. A claim makes everything strictly below it inaudible, so
  * only entries at or above the top claim take part; a pointer over one of
- * those is a `region` result in that entry's local coordinates. A pointer on
+ * those is a `region` result for that entry's input target. A pointer on
  * the claim's own screen territory but outside its region (the scrim, or the
- * inert entries below it) is a `backdrop` result for the claiming entry, in
- * the claim's coordinate space — the app decides whether that dismisses.
- * Without a claim, a pointer outside every region is a `drop`.
+ * inert entries below it) is a `backdrop` result for the claiming entry's
+ * input target — the app decides whether that dismisses. Without a claim, a
+ * pointer outside every region is a `drop`.
+ *
+ * Positions are always mapped into the INPUT TARGET's coordinates (its
+ * region's origin), never the entry's: the two differ once content is
+ * portaled (an overlay whose pixels are drawn by the opener's tree), and the
+ * receiving root's coordinate space is what its mouse walk and `useInput`
+ * handlers agree on. Where the entry owns its own content the two are the
+ * same surface and the mapping is identical to the region's own.
  */
 export function routePointer(
   entries: readonly RouteEntry[],
@@ -84,9 +95,10 @@ export function routePointer(
     const entry = entries[i]!;
     const rect = entry.region();
     if (x < rect.left || y < rect.top || x >= rect.left + rect.width || y >= rect.top + rect.height) continue;
+    const at = entry.inputTarget.origin();
     return {
       surface: entry.inputTarget,
-      local: { x: x - rect.left, y: y - rect.top },
+      local: { x: x - at.x, y: y - at.y },
       kind: 'region',
     };
   }
@@ -94,10 +106,10 @@ export function routePointer(
   if (claimIndex === -1) return { surface: null, local: { x, y }, kind: 'drop' };
 
   const claim = entries[claimIndex]!;
-  const rect = claim.region();
+  const at = claim.inputTarget.origin();
   return {
     surface: claim.inputTarget,
-    local: { x: x - rect.left, y: y - rect.top },
+    local: { x: x - at.x, y: y - at.y },
     kind: 'backdrop',
   };
 }

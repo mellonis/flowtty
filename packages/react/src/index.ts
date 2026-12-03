@@ -101,3 +101,5 @@ export { parseMarkdown, parseInline } from './components/markdown/parse.js';
 export type { MdBlock, MdList, MdListItem, MdAlign, InlineSeg } from './components/markdown/parse.js';
 export { HIGHLIGHTED_LANGUAGES, type HighlightedLanguage } from './components/markdown/highlight/index.js';
 export type { Point } from '@flowtty/core/host';
+export { Portal } from './components/Portal.js';
+export type { PortalTarget } from '@flowtty/core/host';

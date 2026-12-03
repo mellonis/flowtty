@@ -193,7 +193,16 @@ export interface Root {
   takeCommits(): number;
 }
 
-export function createRoot(Yoga: Yoga, onCommit?: () => void): { container: Container; root: Root } {
+export function createRoot(
+  Yoga: Yoga,
+  onCommit?: () => void,
+): {
+  container: Container;
+  root: Root;
+  /** React's portal protocol surfaced for `<Portal>`: land a subtree in any
+   *  Container (the host config's container ops are container-generic). */
+  createPortal: (children: ReactNode, container: Container) => React.JSX.Element;
+} {
   const reconciler = createReconciler(Yoga, onCommit);
   const container: Container = { children: [], Yoga };
   const fiberRoot = reconciler.createContainer(
@@ -239,5 +248,10 @@ export function createRoot(Yoga: Yoga, onCommit?: () => void): { container: Cont
         reconciler.flushSyncFromReconciler(fn);
       },
     },
+    createPortal: (children: ReactNode, containerInfo: Container) =>
+      // react-reconciler's own `ReactPortal` type and @types/react's disagree
+      // about `type` / `props`; the runtime object is the reconciler's portal
+      // element, and that is what its renderer reads. One cast at the seam.
+      reconciler.createPortal(children, containerInfo, null) as unknown as React.JSX.Element,
   };
 }

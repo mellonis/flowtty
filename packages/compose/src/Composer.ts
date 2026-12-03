@@ -94,10 +94,13 @@ interface Entry {
   readonly surface: ComposerSurface;
   /**
    * The surface whose tree owns this entry's content and hears its input. A
-   * base entry is its own target. An overlay is its own target for now — its
-   * content is still rendered by a root mounted on its surface — while `opener`
-   * records the lineage a portal (a later task) uses to retarget input at the
-   * opener's tree without touching routing.
+   * base entry is its own target. An overlay resolves per delivery: one with
+   * a root mounted on its surface owns its content (that root hears the input,
+   * even where it has no subscribers — nothing falls through to anything
+   * below); a portaled overlay owns no root — its content is the opener's
+   * tree — so input follows ownership up the opener chain (the T6 ruling:
+   * pixels move, ownership does not). Reading it live is what "the tree that
+   * hears its input" means; it is never a stale snapshot.
    */
   readonly inputTarget: ComposerSurface;
   /** The entry this overlay was opened from; null for a base region. */
@@ -199,9 +202,12 @@ class ComposerImpl implements Composer {
     const at = opener.overlay ? openerIndex + 1 : this.baseBandEnd();
     this.entries.splice(at, 0, {
       surface,
-      // The overlay's content is still a root mounted on its own surface, so
-      // that root is the input target; a portal retargets this at the opener.
-      inputTarget: surface,
+      // Content ownership decides the input target (see Entry.inputTarget):
+      // a root mounted here makes this surface the owner; portaled content
+      // makes the opener's tree the owner, and the opener chain leads to it.
+      get inputTarget(): ComposerSurface {
+        return surface.hasMountedRoot() ? surface : opener.inputTarget;
+      },
       opener,
       overlay: true,
       claim: spec.claim === true,
@@ -648,6 +654,17 @@ class ComposerSurface implements Surface {
   /** Internal: whether any root rendered into this surface is listening for keys. */
   hasKeyHandlers(): boolean {
     return this.keyHandlers.size > 0;
+  }
+
+  /**
+   * Internal: whether a render root is mounted on this surface. A root always
+   * subscribes `onResize` at mount (and unsubscribes at teardown), while a
+   * surface used only as a `<Portal>` target never does — so this is how an
+   * entry knows whether its content is its own root's or the opener's tree's
+   * (see `Entry.inputTarget`).
+   */
+  hasMountedRoot(): boolean {
+    return this.resizeHandlers.size > 0;
   }
 
   /**
