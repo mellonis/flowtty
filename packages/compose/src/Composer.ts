@@ -200,6 +200,15 @@ class ComposerSurface implements Surface {
   private buffer: Buffer | null = null;
   private disposed = false;
   private fitWidth = 0;
+  /**
+   * A fit surface's measuring cycle. The root is only visible at the width it
+   * lays out at, so growth past the settled width is invisible in a normal
+   * draw; `measure` is the wide layout that reveals it, `settle` the re-layout
+   * at the measured width.
+   */
+  private fitPhase: 'normal' | 'measure' | 'settle' = 'normal';
+  /** The width the next phase-relevant draw will carry. */
+  private fitExpectedWidth = 0;
   /** The size last handed to `onResize` subscribers. */
   private notifiedWidth: number;
   private notifiedHeight: number;
@@ -243,7 +252,7 @@ class ComposerSurface implements Surface {
   draw(buffer: Buffer): void {
     if (!this.alive) return;
     this.buffer = buffer;
-    if (this.kind === 'fit') this.settleFit(buffer);
+    if (this.kind === 'fit') this.observeFit(buffer);
     this.composer.scheduleCompose();
   }
 
@@ -357,6 +366,7 @@ class ComposerSurface implements Surface {
       // Re-measure against the new available width; the draw that follows
       // settles the region at the content size again. The rect is clamped now
       // so a compose before that draw cannot paint past the new caps.
+      this.fitPhase = 'normal';
       this.fitWidth = this.measureWidth();
       this.rect = {
         left: this.rect.left,
@@ -372,21 +382,74 @@ class ComposerSurface implements Surface {
     return !this.disposed && !this.composer.isDisposed();
   }
 
-  // The region a fit root's content gets this frame: measured from the buffer's
-  // painted cells, capped by the composer's bounds.
-  private settleFit(buffer: Buffer): void {
-    const width = Math.min(this.capWidth(), contentWidth(buffer));
-    const height = Math.min(this.capHeight(), buffer.height);
+  // Fit sizing is a small state machine because a root's content is only
+  // visible at the width it laid out at:
+  //
+  //   normal  — the root painted at the settled width; a wider measuring layout
+  //             exists, so ask for it (growth is invisible at the tight width,
+  //             and clipped content can end in a space — no edge test is safe);
+  //   measure — the root now paints at the full available width, which reveals
+  //             content wider than the settled region; settle the region at the
+  //             measured content width;
+  //   settle  — let the root re-lay out at the settled width, then go normal.
+  //
+  // Cost: every content-changing draw at a settled width costs two extra layout
+  // passes (wide + back), even when the content did not actually grow. The
+  // settle-confirmation draw is skipped, so an unchanged frame cannot loop.
+  // A draw whose width does not match the phase's expected width belongs to a
+  // resize still in flight: it only updates the composition.
+  private observeFit(buffer: Buffer): void {
+    if (this.fitPhase !== 'normal' && buffer.width !== this.fitExpectedWidth) return;
+
+    if (this.fitPhase === 'measure') {
+      this.fitPhase = 'normal';
+      this.settleAt(Math.min(this.capWidth(), contentWidth(buffer)), buffer.height);
+      return;
+    }
+    if (this.fitPhase === 'settle') {
+      // The root now paints at the settled width; only the height can move.
+      this.fitPhase = 'normal';
+      this.rect = { ...this.rect, height: Math.min(this.capHeight(), buffer.height) };
+      return;
+    }
+
+    const content = contentWidth(buffer);
+    const measure = this.measureWidth();
+    // A draw at the settled width is a content change, and clipped content can
+    // hide its own growth (the visible right edge may be a space), so every
+    // such draw re-measures at the wide layout before settling.
+    if (measure > this.fitWidth && this.resizeHandlers.size > 0) {
+      this.fitPhase = 'measure';
+      this.fitExpectedWidth = measure;
+      this.fitWidth = measure;
+      this.announceFitWidth(measure);
+      return;
+    }
+    this.settleAt(Math.min(this.capWidth(), content), buffer.height);
+  }
+
+  // Set the region to `width`; when the width the root lays out at changes,
+  // hand it a resize and wait for the draw that produces the new height.
+  private settleAt(width: number, bufferHeight: number): void {
+    const changed = width !== this.fitWidth;
     this.fitWidth = width;
-    this.rect = { left: this.rect.left, top: this.rect.top, width, height };
-    this.announceSettledSize();
+    this.rect = {
+      left: this.rect.left,
+      top: this.rect.top,
+      width,
+      height: Math.min(this.capHeight(), bufferHeight),
+    };
+    if (!changed) return;
+    this.fitPhase = 'settle';
+    this.fitExpectedWidth = width;
+    this.announceFitWidth(width);
   }
 
   // `size()` for a fit surface is the width it lays out at and an unbounded
   // height; only a width change is a resize the root has to hear about.
-  private announceSettledSize(): void {
-    if (this.fitWidth === this.notifiedWidth) return;
-    this.notifiedWidth = this.fitWidth;
+  private announceFitWidth(width: number): void {
+    if (width === this.notifiedWidth) return;
+    this.notifiedWidth = width;
     this.resizePending = true;
     this.queueResize();
   }

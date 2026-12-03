@@ -1,9 +1,21 @@
-import { createElement } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import { describe, expect, test } from 'vitest';
 import { Box, Text, render } from '@flowtty/react';
 import { TestBackend, flush, flushAsync } from '@flowtty/core/testing';
 import { Buffer, type Backend, type TerminalColorScheme } from '@flowtty/core';
 import { createComposer } from './index.js';
+
+// A toast-like root that walks a fixed list of texts, one per macrotask — the
+// shape of a message that changes while the region is already settled.
+function GrowingToast({ steps }: { steps: readonly string[] }) {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (step + 1 >= steps.length) return;
+    const timer = setTimeout(() => setStep(step + 1), 0);
+    return () => clearTimeout(timer);
+  }, [step, steps]);
+  return createElement(Box, null, createElement(Text, null, steps[step]!));
+}
 
 describe('createComposer', () => {
   test('renders two roots side by side, one per region', async () => {
@@ -156,5 +168,60 @@ describe('createComposer', () => {
     expect(outer.lastBuffer!.height).toBe(2);
 
     composer.dispose();
+  });
+
+  test('a fit region re-measures and grows when its content grows', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const surface = composer.surface({ size: { kind: 'fit', maxWidth: 20 } });
+    const widths: number[] = [];
+    surface.onResize?.(() => widths.push(surface.size().width));
+
+    const root = await render(createElement(GrowingToast, { steps: ['hi', 'a longer message'] }), surface);
+
+    try {
+      await flushAsync(outer);
+
+      const grown = 'a longer message'.length;
+      expect(outer.frames).toContain('hi');
+      expect(outer.frames).toContain('a longer message');
+      expect(outer.frames.lastIndexOf('hi')).toBeLessThan(outer.frames.lastIndexOf('a longer message'));
+      expect(outer.lastFrame).toBe('a longer message');
+      // The region re-measured past the width it had settled at.
+      expect(surface.size().width).toBe(grown);
+      expect(widths.at(-1)).toBe(grown);
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('a fit region that shrank grows back to its content under the cap', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const surface = composer.surface({ size: { kind: 'fit', maxWidth: 20 } });
+    const widths: number[] = [];
+    surface.onResize?.(() => widths.push(surface.size().width));
+
+    const root = await render(
+      createElement(GrowingToast, { steps: ['a longer message', 'hi', 'a longer message'] }),
+      surface,
+    );
+
+    try {
+      await flushAsync(outer);
+
+      const grown = 'a longer message'.length;
+      expect(outer.frames).toContain('a longer message');
+      expect(outer.frames).toContain('hi');
+      // Settled small, then grew back within the cap.
+      expect(widths).toContain('hi'.length);
+      expect(widths.indexOf('hi'.length)).toBeLessThan(widths.lastIndexOf(grown));
+      expect(surface.size().width).toBe(grown);
+      expect(outer.lastFrame).toBe('a longer message');
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
   });
 });
