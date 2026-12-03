@@ -412,4 +412,32 @@ describe('input routing', () => {
       composer.dispose();
     }
   });
+
+  test('a non-render onResize subscriber does not flip inputTarget', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    const overlay = composer.overlay({
+      opener: base,
+      claim: true,
+      size: { kind: 'rect', rect: { left: 5, top: 1, width: 10, height: 2 } },
+    });
+    // App code watches resizes on the overlay surface — that is NOT a render
+    // root attached to it. Only a real renderer attach overrides ownership;
+    // the overlay's content stays with the tree that opened it, so the claim's
+    // keys follow the opener chain.
+    overlay.onResize?.(() => {});
+
+    try {
+      await flushAsync(outer);
+      expect(outer.press({ name: 'k' })).toBe(false);
+      expect(names(baseKeys)).toEqual(['k']);
+    } finally {
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
 });

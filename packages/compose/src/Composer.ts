@@ -94,13 +94,16 @@ interface Entry {
   readonly surface: ComposerSurface;
   /**
    * The surface whose tree owns this entry's content and hears its input. A
-   * base entry is its own target. An overlay resolves per delivery: one with
-   * a root mounted on its surface owns its content (that root hears the input,
-   * even where it has no subscribers — nothing falls through to anything
-   * below); a portaled overlay owns no root — its content is the opener's
-   * tree — so input follows ownership up the opener chain (the T6 ruling:
-   * pixels move, ownership does not). Reading it live is what "the tree that
-   * hears its input" means; it is never a stale snapshot.
+   * base entry is its own target. An overlay resolves per delivery: a render
+   * root ATTACHED to its surface (`Backend.attachRenderer` — and only that;
+   * public subscriptions of `onResize` and friends flip nothing) owns its
+   * content, and hears the input on its own surface even where it has no
+   * subscribers — nothing falls through to anything below. Without an
+   * attached renderer the content is the opener's tree (a portaled overlay,
+   * or one not yet rendered into), so input follows ownership up the opener
+   * chain (the T6 ruling: pixels move, ownership does not; pre-attach routes
+   * to the opener). Reading it live is what "the tree that hears its input"
+   * means; it is never a stale snapshot.
    */
   readonly inputTarget: ComposerSurface;
   /** The entry this overlay was opened from; null for a base region. */
@@ -203,10 +206,10 @@ class ComposerImpl implements Composer {
     this.entries.splice(at, 0, {
       surface,
       // Content ownership decides the input target (see Entry.inputTarget):
-      // a root mounted here makes this surface the owner; portaled content
-      // makes the opener's tree the owner, and the opener chain leads to it.
+      // an attached renderer makes this surface the owner; without one the
+      // content is the opener's tree, and the opener chain leads to it.
       get inputTarget(): ComposerSurface {
-        return surface.hasMountedRoot() ? surface : opener.inputTarget;
+        return surface.hasAttachedRenderer() ? surface : opener.inputTarget;
       },
       opener,
       overlay: true,
@@ -505,6 +508,8 @@ class ComposerSurface implements Surface {
   private resizePending = false;
   private resizeQueued = false;
   private readonly keyHandlers = new Set<(key: Key) => unknown>();
+  /** Render roots currently attached (`Backend.attachRenderer`), counting. */
+  private renderers = 0;
   private readonly resizeHandlers = new Set<() => void>();
   private readonly schemeUnsubs = new Set<() => void>();
 
@@ -657,14 +662,22 @@ class ComposerSurface implements Surface {
   }
 
   /**
-   * Internal: whether a render root is mounted on this surface. A root always
-   * subscribes `onResize` at mount (and unsubscribes at teardown), while a
-   * surface used only as a `<Portal>` target never does — so this is how an
-   * entry knows whether its content is its own root's or the opener's tree's
-   * (see `Entry.inputTarget`).
+   * The `Backend.attachRenderer` seam: a render root attached to this surface.
+   * Only a real render attach counts — a subscriber of `onResize` or any other
+   * public method is application code and flips nothing. This is the explicit
+   * ownership marker `Entry.inputTarget` reads (see there).
    */
-  hasMountedRoot(): boolean {
-    return this.resizeHandlers.size > 0;
+  attachRenderer(): () => void {
+    if (!this.alive) return () => {};
+    this.renderers += 1;
+    return () => {
+      this.renderers = Math.max(0, this.renderers - 1);
+    };
+  }
+
+  /** Internal: whether a render root is currently attached to this surface. */
+  hasAttachedRenderer(): boolean {
+    return this.renderers > 0;
   }
 
   /**

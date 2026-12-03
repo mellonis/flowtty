@@ -1,4 +1,4 @@
-import React, { Fragment, useEffect, useMemo, type ReactNode } from 'react';
+import React, { Fragment, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import type { PortalTarget } from '@flowtty/core/host';
 import { usePortalHost } from '../internal/portal-layout.js';
 
@@ -20,16 +20,23 @@ import { usePortalHost } from '../internal/portal-layout.js';
 export function Portal(props: { target?: PortalTarget; children?: ReactNode }): React.JSX.Element | null {
   const host = usePortalHost();
   const target = props.target;
-  // One portal root per target in this tree, shared by every Portal naming
-  // it. Released on unmount (or when the target changes): the Yoga nodes of
-  // the subtree go with React's own removeChildFromContainer frees.
+  // The shared per-target surface (one Yoga root per target). The lookup is an
+  // idempotent cache the portal element needs at render time; the REGISTRY
+  // side — what is drawn — is commit-paired below.
   const surface = useMemo(
-    () => (host !== null && target !== undefined ? host.layout.acquire(target) : null),
+    () => (host !== null && target !== undefined ? host.layout.containerFor(target) : null),
     [host, target],
   );
-  useEffect(() => {
+  // Registration runs in the commit (a layout effect) and is undone in the
+  // matching cleanup: a render React throws away mid-tree runs neither, so a
+  // discarded `<Portal>` cannot leave an entry behind that keeps painting an
+  // empty frame into the live target. The yoga nodes of the subtree go with
+  // React's own removeChildFromContainer frees when the children unmount.
+  useLayoutEffect(() => {
+    if (host === null || target === undefined) return;
+    host.layout.attach(target);
     return () => {
-      if (host !== null && target !== undefined) host.layout.release(target);
+      host.layout.detach(target);
     };
   }, [host, target]);
   // No target (or no render root to draw through — renderToString): the

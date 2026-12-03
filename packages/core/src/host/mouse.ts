@@ -10,6 +10,7 @@
 import type { Key } from '../keys.js';
 import { hitTest, type HitBox } from './hitTest.js';
 import type { Container, Instance } from './host.js';
+import { contentHeight } from './layout.js';
 import type { PortalSurfaceHit } from './portalTarget.js';
 
 // Shared empties for the optional mouse host fields — a no-portal tree
@@ -111,6 +112,13 @@ export class MouseController {
    * below. Coordinates are the root's frame cells; a portal's contents live
    * in their target's space, so the point is mapped through the two origins
    * (`backendOrigin` and `target.origin?.()` — both screen placement).
+   *
+   * A portal's footprint owns its cells the way paint does: once the mapped
+   * point is inside the target's painted area, what is there is the portal's
+   * frame — blank rows included. An empty chain HELPS that decision stand:
+   * the cell is the portal's blank and nobody is under it, so the walk ends
+   * and no hidden frame box beneath is clicked. Outside the footprint the
+   * frame is live again, exactly as paint shows it.
    */
   private chainAt(x: number, y: number): readonly HitBox[] {
     const portals = this.host.portals?.() ?? EMPTY_PORTALS;
@@ -119,8 +127,14 @@ export class MouseController {
       for (let i = portals.length - 1; i >= 0; i--) {
         const { container, target } = portals[i]!;
         const at = target.origin?.() ?? ZERO;
-        const chain = hitTest(container, x + self.x - at.x, y + self.y - at.y);
-        if (chain.length > 0) return chain;
+        const px = x + self.x - at.x;
+        const py = y + self.y - at.y;
+        // The painted footprint: the extent `paint` gave the portal's frame —
+        // the target's size, or its content where the target is unbounded.
+        const { width, height } = target.size();
+        const w = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
+        const h = Number.isFinite(height) ? Math.max(0, Math.floor(height)) : contentHeight(container);
+        if (px >= 0 && py >= 0 && px < w && py < h) return hitTest(container, px, py);
       }
     }
     return hitTest(this.host.container, x, y);

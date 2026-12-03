@@ -35,6 +35,17 @@ export interface Backend {
    * Backends with fixed dimensions (e.g. the test backend) omit this method.
    */
   onResize?(handler: () => void): () => void;
+  /**
+   * A render root attached to (or detached from) this backend — an ownership
+   * seam, not a subscription: the framework adapter calls it when a root
+   * starts rendering into this backend, and the returned callback when that
+   * root stops. Only execactly a real render attach counts, which is what
+   * makes it usable for "whose tree owns the content painted here" decisions
+   * (a composing layer's overlay surface). Every ordinary backend omits this
+   * and never sees the call — the single-root path is unchanged. In family
+   * with the planned `captureScopes` (see docs/internal/plans/separate-roots).
+   */
+  attachRenderer?(): () => void;
   dispose?(): void;
   /**
    * Whether the terminal is light or dark, and its default background when it

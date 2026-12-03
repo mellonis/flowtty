@@ -147,3 +147,114 @@ test("a click inside portaled content reaches the opener tree's onClick", async 
   expect(seen).toEqual([]);
   r.unmount();
 });
+
+test('a blank cell inside a portal footprint never clicks the hidden content beneath', async () => {
+  const backend = new TestBackend(20, 4);
+  // The target covers frame rows 2-3 (x 0-12). Its content is ONE row tall
+  // (a fixed-height line), so row 1 of the portal container is a blank the
+  // portal layer paints and owns — and the opener's own clickable box sits at
+  // that very frame cell, hidden under the portal's blank.
+  const target = new SurfaceTarget(12, 2, { x: 0, y: 2 });
+  const clicks: string[] = [];
+  const seen: string[] = [];
+  function App() {
+    useInput((key: Key) => { seen.push(key.name); });
+    return (
+      <Box flexDirection="column" onClick={() => clicks.push('under')}>
+        <Text>row 0</Text>
+        <Text>row 1</Text>
+        <Text>row 2</Text>
+        <Text>UNDER</Text>
+        <Portal target={target}>
+          <Box height={1} onClick={(key: Key) => clicks.push(`modal@${key.x},${key.y}`)}>
+            <Text>MODAL</Text>
+          </Box>
+        </Portal>
+      </Box>
+    );
+  }
+  const r = await render(<App />, backend);
+  await flushAsync(backend);
+
+  // The portal's own row still clicks.
+  backend.mouse('down', 2, 2);
+  backend.mouse('up', 2, 2);
+  await flush();
+  expect(clicks).toEqual(['modal@2,2']);
+
+  // (2, 3) is inside the target's footprint (x 0-12, rows 2-3) but on its
+  // BLANK row: the portal layer owns the cell the way paint does — the frame
+  // box beneath is hidden content and is never clicked. The keys go on to
+  // useInput as ordinary input, since no box claimed them.
+  backend.mouse('down', 2, 3);
+  backend.mouse('up', 2, 3);
+  await flush();
+  expect(clicks).toEqual(['modal@2,2']);
+  expect(seen).toEqual(['mousedown', 'mouseup']);
+
+  // Outside the footprint the frame is live again — the portal steals no
+  // cells beyond what it paints.
+  backend.mouse('down', 15, 3);
+  backend.mouse('up', 15, 3);
+  await flush();
+  expect(clicks).toEqual(['modal@2,2', 'under']);
+  r.unmount();
+});
+
+test("a portal's unmount leaves the registry balanced", async () => {
+  const backend = new TestBackend(20, 4);
+  const target = new SurfaceTarget(12, 2);
+  function App() {
+    const [show, setShow] = useState(true);
+    const [tick, setTick] = useState(0);
+    useInput((key: Key) => {
+      if (key.name === 't') setShow((s) => !s);
+      if (key.name === 'r') setTick((n) => n + 1);
+    });
+    return (
+      <Box flexDirection="column">
+        <Text>{`tick: ${tick}`}</Text>
+        {show ? <Portal target={target}><Text>MODAL</Text></Portal> : null}
+      </Box>
+    );
+  }
+  const r = await render(<App />, backend);
+  await flushAsync(backend);
+  expect(target.frames.length).toBeGreaterThan(0);
+  expect(target.frames[0]!.toString()).toContain('MODAL');
+  const framesAtMount = target.frames.length;
+
+  // Hide the portal and repaint: the frame changes, the target must not be
+  // repainted — a leaked registration would keep painting an empty frame
+  // into the live target on every later commit (wiping the surface).
+  backend.press({ name: 't' });
+  backend.press({ name: 'r' });
+  await flush();
+  expect(backend.frames.length).toBeGreaterThan(1);
+  expect(target.frames).toHaveLength(framesAtMount);
+
+  // Mount/unmount cycles are balanced both ways: show it again and the target
+  // paints once more.
+  backend.press({ name: 't' });
+  await flush();
+  expect(target.frames.length).toBeGreaterThan(framesAtMount);
+  const framesAtRemount = target.frames.length;
+
+  backend.press({ name: 't' });
+  backend.press({ name: 'r' });
+  await flush();
+  expect(target.frames).toHaveLength(framesAtRemount);
+  backend.press({ name: 't' });
+  await flush();
+  expect(target.frames.length).toBeGreaterThan(framesAtRemount);
+  const framesAtLast = target.frames.length;
+
+  // And after the last teardown the count is frozen through any repaints.
+  backend.press({ name: 't' });
+  backend.press({ name: 'r' });
+  await flush();
+  backend.press({ name: 'r' });
+  await flush();
+  expect(target.frames).toHaveLength(framesAtLast);
+  r.unmount();
+});

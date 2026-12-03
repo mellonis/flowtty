@@ -226,6 +226,9 @@ export async function render(
   // Assigned once backend.onResize is wired below; referenced earlier by the
   // teardown closures, so it's declared up here (undefined until then).
   let unsubResize: (() => void) | undefined;
+  // The other ownership seam (Backend.attachRenderer), assigned when the root
+  // attaches below and released with the rest — like unsubResize.
+  let detachRenderer: (() => void) | undefined;
   // The last frame paint produced, WITHOUT the selection overlay. Kept so a
   // drag can re-show the same frame with a different highlight — no layout, no
   // React work — and so the selection reads its text out of what is on screen.
@@ -390,6 +393,8 @@ export async function render(
   // path that calls abortController.abort() releases these automatically — one
   // trigger, fired once. Does NOT unmount the React root or dispose the backend.
   const detachListeners = () => {
+    detachRenderer?.();
+    detachRenderer = undefined;
     unsubResize?.();
     process.removeListener('uncaughtException', onUncaughtException);
     process.removeListener('unhandledRejection', onUnhandledRejection);
@@ -580,6 +585,12 @@ export async function render(
   const withPortals = createElement(PortalHostContext.Provider, { value: portalHost }, withScheme);
   const tree = createElement(TerminalSizeProvider, { backend }, withPortals);
 
+  // The root is about to render into the backend: tell it (the optional
+  // Backend.attachRenderer — the ownership seam a composing layer's surface
+  // reads to know whose tree owns the content painted there). Ordinary
+  // backends implement nothing and never see the call. Released through the
+  // abort path above, so unmount and every error teardown release it once.
+  detachRenderer = backend.attachRenderer?.();
   root.render(tree);
   // Wait for the initial scheduled paint (via resetAfterCommit → queueMicrotask).
   await Promise.resolve();
