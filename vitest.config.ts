@@ -13,6 +13,7 @@ export default defineConfig({
       '@flowtty/core/host':    here('./packages/core/src/host/index.ts'),
       '@flowtty/core/testing': here('./packages/core/src/testing/index.ts'),
       '@flowtty/core':         here('./packages/core/src/index.ts'),
+      '@flowtty/compose':      here('./packages/compose/src/index.ts'),
       '@flowtty/react':        here('./packages/react/src/index.ts'),
       '@flowtty/tty-backend':  here('./packages/tty-backend/src/index.ts'),
       '@flowtty/inline-tty-backend': here('./packages/inline-tty-backend/src/index.ts'),

@@ -1,0 +1,46 @@
+{
+  "name": "@flowtty/compose",
+  "version": "1.0.0-alpha.42",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mellonis/flowtty.git",
+    "directory": "packages/compose"
+  },
+  "homepage": "https://github.com/mellonis/flowtty#readme",
+  "bugs": "https://github.com/mellonis/flowtty/issues",
+  "description": "Composing layer for flowtty: several render roots on one screen, each painting into its own region.",
+  "keywords": [
+    "flowtty",
+    "terminal",
+    "tui",
+    "terminal-ui",
+    "cli",
+    "compose",
+    "regions",
+    "backend"
+  ],
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@flowtty/core": "*"
+  },
+  "devDependencies": {
+    "@flowtty/react": "*",
+    "@types/node": "^26",
+    "react": "^19.3.0",
+    "tsdown": "^0.23.0"
+  }
+}
