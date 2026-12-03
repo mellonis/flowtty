@@ -259,6 +259,28 @@ If the set is additive, delivery is `@flowtty/compose`. If it is not, delivery i
 the decision records which touchpoint forced the fallback. Either way the design above
 is unchanged. The spike is throwaway: it answers this and is discarded.
 
+**Spike verdict (throwaway probe, recorded 2026-12-04): all five touchpoints are additive.**
+**Portals** — a second `Container` lays out and paints untouched (`computeLayout` / `paint` /
+`hitTest` are container-generic) and React's portal protocol lands a subtree in it with no
+host-config change; what remains is new exports plus one optional hook: surfacing
+`createPortal`, and an optional input/flush seam so portal clicks keep the `flushSync`
+ordering (a composer-owned `MouseController` already dispatches `onClick` today).
+**Selection across buffers** — new compose-side code over the already-exported pure parts
+(`selectionText`, `unselectableProbe`, `applySelection`) reading the composer's merged
+buffer; `SelectionController` stays exactly as it is per root. **The focus stitch** — an
+optional registry hook on `FocusGroup` whose absence keeps today's wrap-and-consume
+verbatim (which is also the evidence: Tab can never escape a tree on its own — only the
+`ids.length < 2` bail lets it fall through). **`hitTest` across buffers** — composes
+per-buffer walks under the composer's layer order and region-origin mapping; the
+paint/hit mirror relocates to the composer's own composition walk and holds there.
+**Per-root apply counters** — the tightest of the five: `takeApplyCounts` is process-wide
+(`host.ts`), so attribution needs one NEW export (a non-resetting peek of the counters)
+plus adapter-internal wrapping of each `createInstance` / `applyProps` call — no signature
+change, no single-root behaviour change. Nothing is non-additive, so **delivery is
+`@flowtty/compose`** on the normal alpha line — not the `*-compose` fallback; no forcing
+touchpoint (the tightest, named for their risk: the per-root apply counters, the only
+seam needing new code in `core`'s commit path, and the portal input hook in `react`).
+
 ## Left to the builder
 
 - The composer buffer composition: per-region frame diffing vs one composed diff; what
