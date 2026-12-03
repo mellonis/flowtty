@@ -8,7 +8,9 @@ export type { Rect };
  *
  * - `rect` — the composer assigns the geometry (screen zones).
  * - `fit` — the root sizes to its content under the composer's caps (overlays,
- *   popups, toasts). Not implemented yet; `surface()` accepts only `rect`.
+ *   popups, toasts). The root lays out at the available width and unbounded
+ *   height; the region settles at its painted content, capped by `maxWidth` /
+ *   `maxHeight` (and by the screen when a cap is absent).
  */
 export type RegionSize =
   | { kind: 'rect'; rect: Rect }

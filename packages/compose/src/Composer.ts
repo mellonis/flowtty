@@ -1,5 +1,12 @@
-import { Buffer, type Backend, type Key } from '@flowtty/core';
-import type { ComposerOptions, Rect, SurfaceSpec } from './types.js';
+import {
+  Buffer,
+  UNKNOWN_COLOR_SCHEME,
+  type Backend,
+  type Key,
+  type TerminalColorScheme,
+} from '@flowtty/core';
+import { composeBuffers, type BufferLayer } from './composeBuffers.js';
+import type { ComposerOptions, Rect, RegionSize, SurfaceSpec } from './types.js';
 
 // One id per surface process-wide, so a log line naming an id stays unambiguous
 // when several composers are alive.
@@ -9,6 +16,9 @@ let nextSurfaceId = 1;
  * One render root's view of the screen: a `Backend` the existing `render()`
  * mounts on unchanged. A surface owns its region entirely (`fullScreen: true`);
  * screen-global writes go to the outer backend in call order.
+ *
+ * The six write methods are always present here — a surface is the one hop the
+ * composer owns — so callers never have to feature-detect *their own* backend.
  */
 export interface Surface extends Backend {
   readonly id: number;
@@ -16,6 +26,18 @@ export interface Surface extends Backend {
   origin(): { x: number; y: number };
   /** Move a rect surface's region; the root re-lays out at the new size. */
   move(rect: Rect): void;
+  bell(): void;
+  notify(title: string, body?: string): void;
+  copy(text: string): boolean;
+  printStatic(lines: string[]): void;
+  suspend(): void;
+  resume(): void;
+  /** The outer terminal's scheme, or `{ scheme: 'unknown' }` when it has none. */
+  colorScheme(): TerminalColorScheme;
+  /** Forwarded to the outer backend; a no-op where it cannot report a scheme. */
+  onColorScheme(handler: (scheme: TerminalColorScheme) => void): () => void;
+  /** The outer backend's OSC 8 capability; false when it has none. */
+  readonly hyperlinks: boolean;
 }
 
 /** The composing layer over an outer `Backend`. */
@@ -63,15 +85,7 @@ class ComposerImpl implements Composer {
 
   surface(spec: SurfaceSpec): Surface {
     this.assertUsable('surface()');
-    if (spec.size.kind !== 'rect') {
-      throw new Error('@flowtty/compose: fit regions are not implemented yet; only rect regions are supported');
-    }
-    const surface = new ComposerSurface(
-      nextSurfaceId++,
-      this,
-      this.outer,
-      normalizeRect(spec.size.rect),
-    );
+    const surface = new ComposerSurface(nextSurfaceId++, this, this.outer, spec.size);
     this.surfaces.push(surface);
     if (this.focusedSurface === null) this.focusedSurface = surface;
     return surface;
@@ -136,14 +150,17 @@ class ComposerImpl implements Composer {
 
   private compose(): void {
     const { width, height } = this.screenSize();
-    const screen = new Buffer(width, height);
-    // Base layer in creation order: a later region paints over an earlier one.
+    // Layers are the surfaces in creation order: a later region paints over an
+    // earlier one. Each layer carries its own region rect as the clip, so a
+    // buffer painted for an older (larger) rect cannot spill into a neighbour.
+    const layers: BufferLayer[] = [];
     for (const surface of this.surfaces) {
       const buffer = surface.lastDrawnBuffer();
       if (buffer === null) continue;
-      blit(screen, buffer, surface.rect.left, surface.rect.top);
+      const rect = surface.regionRect();
+      layers.push({ buffer, origin: { x: rect.left, y: rect.top }, clip: rect });
     }
-    this.outer.draw(screen);
+    this.outer.draw(composeBuffers(width, height, layers));
   }
 
   private screenSize(): { width: number; height: number } {
@@ -151,8 +168,9 @@ class ComposerImpl implements Composer {
     let contentWidth = 0;
     let contentHeight = 0;
     for (const surface of this.surfaces) {
-      contentWidth = Math.max(contentWidth, surface.rect.left + surface.rect.width);
-      contentHeight = Math.max(contentHeight, surface.rect.top + surface.rect.height);
+      const rect = surface.regionRect();
+      contentWidth = Math.max(contentWidth, rect.left + rect.width);
+      contentHeight = Math.max(contentHeight, rect.top + rect.height);
     }
     // Infinity means "as tall as the content" (an unbounded outer); it must
     // never reach `new Buffer`.
@@ -170,34 +188,62 @@ class ComposerImpl implements Composer {
 class ComposerSurface implements Surface {
   readonly id: number;
   readonly fullScreen: boolean = true;
+  readonly hyperlinks: boolean;
   /** Internal: placement on the composed screen, read by the composer. */
   rect: Rect;
 
   private readonly composer: ComposerImpl;
   private readonly outer: Backend;
+  private readonly kind: RegionSize['kind'];
+  private readonly maxWidth: number | undefined;
+  private readonly maxHeight: number | undefined;
   private buffer: Buffer | null = null;
   private disposed = false;
-  private announcedWidth: number;
-  private announcedHeight: number;
+  private fitWidth = 0;
+  /** The size last handed to `onResize` subscribers. */
+  private notifiedWidth: number;
+  private notifiedHeight: number;
+  /** A fit region changed size but no subscriber has heard it yet. */
+  private resizePending = false;
+  private resizeQueued = false;
   private readonly keyHandlers = new Set<(key: Key) => unknown>();
   private readonly resizeHandlers = new Set<() => void>();
+  private readonly schemeUnsubs = new Set<() => void>();
 
-  constructor(id: number, composer: ComposerImpl, outer: Backend, rect: Rect) {
+  constructor(id: number, composer: ComposerImpl, outer: Backend, size: RegionSize) {
     this.id = id;
     this.composer = composer;
     this.outer = outer;
-    this.rect = rect;
-    this.announcedWidth = rect.width;
-    this.announcedHeight = rect.height;
+    this.kind = size.kind;
+    this.maxWidth = size.kind === 'fit' ? size.maxWidth : undefined;
+    this.maxHeight = size.kind === 'fit' ? size.maxHeight : undefined;
+    this.hyperlinks = outer.hyperlinks === true;
+    if (size.kind === 'fit') {
+      this.rect = { left: 0, top: 0, width: 0, height: 0 };
+      // The measuring pass uses the whole available width so the content's own
+      // width is visible before the cap; the region settles at min(content, cap).
+      this.fitWidth = this.measureWidth();
+      this.notifiedWidth = this.fitWidth;
+      this.notifiedHeight = Number.POSITIVE_INFINITY;
+    } else {
+      this.rect = normalizeRect(size.rect);
+      this.notifiedWidth = this.rect.width;
+      this.notifiedHeight = this.rect.height;
+    }
   }
 
   size(): { width: number; height: number } {
-    return { width: this.rect.width, height: this.rect.height };
+    return this.kind === 'fit'
+      // A fit region's height is always unbounded: the root paints as tall as
+      // its content (`contentHeight`), and the region clips to the cap below.
+      ? { width: this.fitWidth, height: Number.POSITIVE_INFINITY }
+      : { width: this.rect.width, height: this.rect.height };
   }
 
   draw(buffer: Buffer): void {
     if (!this.alive) return;
     this.buffer = buffer;
+    if (this.kind === 'fit') this.settleFit(buffer);
     this.composer.scheduleCompose();
   }
 
@@ -210,6 +256,16 @@ class ComposerSurface implements Surface {
   onResize(handler: () => void): () => void {
     if (!this.alive) return () => {};
     this.resizeHandlers.add(handler);
+    // A fit region settles during its root's first paint — before the root has
+    // subscribed to onResize. Reconcile on subscribe: if the root's last layout
+    // width is not the settled width, hand it a resize it has not heard yet.
+    if (this.kind === 'fit') {
+      const pending = this.resizePending || (this.buffer !== null && this.buffer.width !== this.fitWidth);
+      if (pending) {
+        this.resizePending = true;
+        this.queueResize();
+      }
+    }
     return () => { this.resizeHandlers.delete(handler); };
   }
 
@@ -219,7 +275,14 @@ class ComposerSurface implements Surface {
 
   move(rect: Rect): void {
     if (!this.alive) return;
-    this.rect = normalizeRect(rect);
+    const next = normalizeRect(rect);
+    if (this.kind === 'fit') {
+      // A fit region owns its size; move() only places it.
+      this.rect = { ...this.rect, left: next.left, top: next.top };
+      this.composer.scheduleCompose();
+      return;
+    }
+    this.rect = next;
     this.announceSize();
     this.composer.scheduleCompose();
   }
@@ -251,12 +314,29 @@ class ComposerSurface implements Surface {
     if (this.alive) this.outer.resume?.();
   }
 
+  colorScheme(): TerminalColorScheme {
+    return this.outer.colorScheme?.() ?? UNKNOWN_COLOR_SCHEME;
+  }
+
+  onColorScheme(handler: (scheme: TerminalColorScheme) => void): () => void {
+    if (!this.alive) return () => {};
+    const unsubscribe = this.outer.onColorScheme?.(handler);
+    if (unsubscribe === undefined) return () => {};
+    const stop = (): void => {
+      if (!this.schemeUnsubs.delete(stop)) return;
+      unsubscribe();
+    };
+    this.schemeUnsubs.add(stop);
+    return stop;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.buffer = null;
     this.keyHandlers.clear();
     this.resizeHandlers.clear();
+    for (const stop of [...this.schemeUnsubs]) stop();
     this.composer.detach(this);
   }
 
@@ -265,9 +345,26 @@ class ComposerSurface implements Surface {
     return this.buffer;
   }
 
+  /** Internal: the region in screen coordinates — the layer's clip and origin. */
+  regionRect(): Rect {
+    return this.rect;
+  }
+
   /** Internal: the outer terminal changed size; tell the root if ours did too. */
   notifyOuterResize(): void {
     if (!this.alive) return;
+    if (this.kind === 'fit') {
+      // Re-measure against the new available width; the draw that follows
+      // settles the region at the content size again. The rect is clamped now
+      // so a compose before that draw cannot paint past the new caps.
+      this.fitWidth = this.measureWidth();
+      this.rect = {
+        left: this.rect.left,
+        top: this.rect.top,
+        width: Math.min(this.rect.width, this.capWidth()),
+        height: Math.min(this.rect.height, this.capHeight()),
+      };
+    }
     this.announceSize();
   }
 
@@ -275,45 +372,100 @@ class ComposerSurface implements Surface {
     return !this.disposed && !this.composer.isDisposed();
   }
 
-  // `onResize` fires only when the region's size actually changed — a rect
+  // The region a fit root's content gets this frame: measured from the buffer's
+  // painted cells, capped by the composer's bounds.
+  private settleFit(buffer: Buffer): void {
+    const width = Math.min(this.capWidth(), contentWidth(buffer));
+    const height = Math.min(this.capHeight(), buffer.height);
+    this.fitWidth = width;
+    this.rect = { left: this.rect.left, top: this.rect.top, width, height };
+    this.announceSettledSize();
+  }
+
+  // `size()` for a fit surface is the width it lays out at and an unbounded
+  // height; only a width change is a resize the root has to hear about.
+  private announceSettledSize(): void {
+    if (this.fitWidth === this.notifiedWidth) return;
+    this.notifiedWidth = this.fitWidth;
+    this.resizePending = true;
+    this.queueResize();
+  }
+
+  private queueResize(): void {
+    if (this.resizeQueued) return;
+    this.resizeQueued = true;
+    queueMicrotask(() => {
+      this.resizeQueued = false;
+      if (!this.alive || !this.resizePending || this.resizeHandlers.size === 0) return;
+      this.resizePending = false;
+      for (const handler of [...this.resizeHandlers]) handler();
+    });
+  }
+
+  // `onResize` fires only when a rect region's size actually changed — a rect
   // region keeps its size when the outer terminal does.
   private announceSize(): void {
     const { width, height } = this.size();
-    if (width === this.announcedWidth && height === this.announcedHeight) return;
-    this.announcedWidth = width;
-    this.announcedHeight = height;
+    if (width === this.notifiedWidth && height === this.notifiedHeight) return;
+    this.notifiedWidth = width;
+    this.notifiedHeight = height;
     for (const handler of [...this.resizeHandlers]) handler();
+  }
+
+  // The width a fit region measures at: the whole available width, so content
+  // wider than a cap is still visible before the cap is applied.
+  private measureWidth(): number {
+    const width = this.outer.size().width;
+    if (Number.isFinite(width)) return Math.max(0, Math.floor(width));
+    return this.maxWidth !== undefined && Number.isFinite(this.maxWidth)
+      ? Math.max(0, Math.floor(this.maxWidth))
+      : 0;
+  }
+
+  // The widest the region may settle: `maxWidth` when given, else the outer
+  // width — and never wider than the screen either way.
+  private capWidth(): number {
+    const outer = this.outer.size().width;
+    const available = Number.isFinite(outer) ? Math.max(0, Math.floor(outer)) : Number.POSITIVE_INFINITY;
+    const bounded = Math.min(this.maxWidth ?? available, available);
+    return Number.isFinite(bounded) ? Math.max(0, Math.floor(bounded)) : 0;
+  }
+
+  // The tallest the region may settle; `Infinity` when the outer is unbounded.
+  private capHeight(): number {
+    const outer = this.outer.size().height;
+    const available = Number.isFinite(outer) ? Math.max(0, Math.floor(outer)) : Number.POSITIVE_INFINITY;
+    const bounded = Math.min(this.maxHeight ?? available, available);
+    return Number.isFinite(bounded) ? Math.max(0, Math.floor(bounded)) : Number.POSITIVE_INFINITY;
   }
 }
 
 function normalizeRect(rect: Rect): Rect {
-  // A negative size has no cells; clamping keeps `size()` and the buffer safe.
+  // A non-finite value must never reach `new Buffer` (`Infinity` is what an
+  // unbounded surface's size reports); negative sizes have no cells either.
+  const position = (value: number): number => (Number.isFinite(value) ? Math.floor(value) : 0);
+  const size = (value: number): number => (Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0);
   return {
-    left: rect.left,
-    top: rect.top,
-    width: Math.max(0, rect.width),
-    height: Math.max(0, rect.height),
+    left: position(rect.left),
+    top: position(rect.top),
+    width: size(rect.width),
+    height: size(rect.height),
   };
 }
 
-// Copy one surface buffer into the composed screen at (originX, originY). The
-// screen edges are the only clip here; per-region clipping belongs to the pure
-// composeBuffers pass that replaces this blit.
-function blit(dest: Buffer, src: Buffer, originX: number, originY: number): void {
-  const startX = Math.max(0, -originX);
-  const startY = Math.max(0, -originY);
-  const endX = Math.min(src.width, dest.width - originX);
-  const endY = Math.min(src.height, dest.height - originY);
-  for (let y = startY; y < endY; y++) {
-    for (let x = startX; x < endX; x++) {
-      const cell = src.get(x, y);
-      if (cell.char === '') {
-        // The continuation of a wide cluster whose lead is off-screen: leave a
-        // blank rather than the layer below showing through half a glyph.
-        if (x === startX) dest.set(originX + x, originY + y, ' ', cell.style);
-        continue;
+// How wide a root's content actually is: the last column of any row that holds
+// a glyph or a style (a background, a link). Trailing unstyled blanks are the
+// root's empty right margin, not content.
+function contentWidth(buffer: Buffer): number {
+  let width = 0;
+  for (let y = 0; y < buffer.height; y++) {
+    for (let x = buffer.width - 1; x >= width; x--) {
+      const cell = buffer.get(x, y);
+      if (cell.char !== ' ' || Object.keys(cell.style).length > 0) {
+        width = x + 1;
+        break;
       }
-      dest.set(originX + x, originY + y, cell.char, cell.style);
     }
   }
+  return width;
 }
