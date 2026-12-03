@@ -24,7 +24,13 @@ export interface Surface extends Backend {
   readonly id: number;
   /** Where the region's (0, 0) sits on the composed screen. */
   origin(): { x: number; y: number };
-  /** Move a rect surface's region; the root re-lays out at the new size. */
+  /**
+   * Move a rect surface's region; the root re-lays out at the new size.
+   *
+   * An overlay ignores `move()`: its geometry is the spec it was opened with
+   * (`close()` it and open another to place it elsewhere). A base `fit`
+   * surface uses it to place the region without changing its size.
+   */
   move(rect: Rect): void;
   bell(): void;
   notify(title: string, body?: string): void;
@@ -40,10 +46,36 @@ export interface Surface extends Backend {
   readonly hyperlinks: boolean;
 }
 
+/** What `Composer.overlay()` is given. */
+export interface OverlaySpec {
+  /** The surface whose entry the new overlay is inserted above. */
+  opener: Surface;
+  /** Claim the keyboard: every entry strictly below becomes inert. */
+  claim?: boolean;
+  /** Dim the screen below the overlay (the modal backdrop). */
+  scrim?: boolean;
+  /** An overlay's geometry; `fit` is the usual shape for popups and toasts. */
+  size: RegionSize;
+}
+
+/** An overlay surface: painting, plus a way to take it off the stack. */
+export interface OverlayHandle extends Surface {
+  /** Remove the overlay's entry, re-compose once, and release its claim. */
+  close(): void;
+}
+
 /** The composing layer over an outer `Backend`. */
 export interface Composer {
   /** Add a base-layer region and return the surface a root renders into. */
   surface(spec: SurfaceSpec): Surface;
+  /**
+   * Add an overlay above the opener's entry and return the surface a root
+   * renders into. Lineage, not later-wins: an overlay opened from a base
+   * region enters above the whole base band, and one opened from another
+   * overlay enters just above that overlay — never over anything already
+   * above its opener.
+   */
+  overlay(spec: OverlaySpec): OverlayHandle;
   /** The surface keyboard focus currently belongs to. */
   readonly focused: Surface;
   /** Give keyboard focus to a surface this composer owns. */
@@ -51,6 +83,25 @@ export interface Composer {
   /** Detach every surface and stop composing. The outer backend is left alone. */
   dispose(): void;
 }
+
+/**
+ * One position in the global stack. The list of these is the ONE ordering:
+ * paint order and input routing both read it, and a claim/inert decision is
+ * derived from it, never stored beside it.
+ */
+interface Entry {
+  readonly surface: ComposerSurface;
+  /** Base regions sit in a band below every overlay; overlays have an opener. */
+  readonly overlay: boolean;
+  /** Claims are a property of an entry; the topmost claimed one is active. */
+  readonly claim: boolean;
+  /** Dim the cells below this entry before painting it. */
+  readonly scrim: boolean;
+}
+
+// An empty buffer for scrim layers: the dim is their whole effect, and their
+// clip (not their buffer) says how far it reaches. `Buffer(0, 0)` blits nothing.
+const EMPTY_SCRIM_BUFFER = new Buffer(0, 0);
 
 interface ResolvedOptions {
   breakGlass: boolean;
@@ -69,11 +120,19 @@ class ComposerImpl implements Composer {
   readonly outer: Backend;
   /** Resolved for the routing layer that adds claims and the break-glass chord. */
   readonly options: ResolvedOptions;
-  private readonly surfaces: ComposerSurface[] = [];
+  /**
+   * The ONE ordered stack. Bottom-to-top: the base band first, then overlays.
+   * Composition walks it for paint order; the claim gate below walks it for
+   * routing. Nothing else keeps an ordering.
+   */
+  private readonly entries: Entry[] = [];
   private focusedSurface: ComposerSurface | null = null;
   private disposed = false;
   private compositionQueued = false;
   private unsubResize: (() => void) | undefined;
+  /** True while the outer backend has a listener installed for this composer. */
+  private keySourceAttached = false;
+  private outerKeyUnsub: (() => void) | undefined;
 
   constructor(outer: Backend, options: ResolvedOptions) {
     this.outer = outer;
@@ -86,8 +145,38 @@ class ComposerImpl implements Composer {
   surface(spec: SurfaceSpec): Surface {
     this.assertUsable('surface()');
     const surface = new ComposerSurface(nextSurfaceId++, this, this.outer, spec.size);
-    this.surfaces.push(surface);
+    // Base regions form one band at the bottom: a newer base region joins at
+    // the band's top, so it still paints over earlier base regions.
+    this.entries.splice(this.baseBandEnd(), 0, {
+      surface,
+      overlay: false,
+      claim: false,
+      scrim: false,
+    });
     if (this.focusedSurface === null) this.focusedSurface = surface;
+    return surface;
+  }
+
+  overlay(spec: OverlaySpec): OverlayHandle {
+    this.assertUsable('overlay()');
+    const openerIndex = this.entries.findIndex((entry) => entry.surface === spec.opener);
+    if (openerIndex === -1) {
+      throw new Error('@flowtty/compose: overlay() got an opener this composer does not own');
+    }
+    const opener = this.entries[openerIndex]!;
+    const surface = new OverlaySurface(nextSurfaceId++, this, this.outer, spec.size);
+    // Lineage insertion: opened from an overlay, the child lands just above it;
+    // opened from the base band, it lands above the whole band (regions are
+    // always under overlays). Sitting at a fixed slot above the opener means a
+    // sibling opened later lands below an earlier one — which is how a host's
+    // pending prompt keeps the top against a plugin overlay opened afterwards.
+    const at = opener.overlay ? openerIndex + 1 : this.baseBandEnd();
+    this.entries.splice(at, 0, {
+      surface,
+      overlay: true,
+      claim: spec.claim === true,
+      scrim: spec.scrim === true,
+    });
     return surface;
   }
 
@@ -98,7 +187,7 @@ class ComposerImpl implements Composer {
 
   focus(surface: Surface): void {
     this.assertUsable('focus()');
-    const target = this.surfaces.find((candidate) => candidate === surface);
+    const target = this.entries.find((entry) => entry.surface === surface)?.surface;
     if (target === undefined) {
       throw new Error('@flowtty/compose: focus() got a surface this composer does not own');
     }
@@ -110,10 +199,13 @@ class ComposerImpl implements Composer {
     this.disposed = true;
     this.unsubResize?.();
     this.unsubResize = undefined;
+    this.outerKeyUnsub?.();
+    this.outerKeyUnsub = undefined;
+    this.keySourceAttached = false;
     // Mark every mounted surface dead so its writes go quiet; roots that later
     // unmount call surface.dispose() again, which is a no-op by then.
-    for (const surface of [...this.surfaces]) surface.dispose();
-    this.surfaces.length = 0;
+    for (const entry of [...this.entries]) entry.surface.dispose();
+    this.entries.length = 0;
     this.focusedSurface = null;
   }
 
@@ -127,12 +219,15 @@ class ComposerImpl implements Composer {
     });
   }
 
-  /** Internal: a surface left the base layer; its region is no longer painted. */
+  /** Internal: a surface left the stack; its region is no longer painted. */
   detach(surface: ComposerSurface): void {
-    const index = this.surfaces.indexOf(surface);
+    const index = this.entries.findIndex((entry) => entry.surface === surface);
     if (index === -1) return;
-    this.surfaces.splice(index, 1);
-    if (this.focusedSurface === surface) this.focusedSurface = this.surfaces[0] ?? null;
+    this.entries.splice(index, 1);
+    if (this.focusedSurface === surface) this.focusedSurface = this.entries[0]?.surface ?? null;
+    // A removed entry's claim is gone with it: the topmost claim still in the
+    // list becomes active on the next key, no separate hand-over to forget.
+    this.updateKeySubscription();
     this.scheduleCompose();
   }
 
@@ -141,23 +236,93 @@ class ComposerImpl implements Composer {
     return this.disposed;
   }
 
+  /**
+   * Internal: a surface gained or lost its last key subscriber. The outer key
+   * listener is attached lazily, as `render()` does per root, so composed mode
+   * does not claim raw mode when no root wants input.
+   */
+  surfaceKeyHandlersChanged(): void {
+    this.updateKeySubscription();
+  }
+
+  private updateKeySubscription(): void {
+    if (this.disposed) return;
+    const wanted = this.entries.some((entry) => entry.surface.hasKeyHandlers());
+    if (wanted && !this.keySourceAttached) {
+      const unsubscribe = this.outer.onKey?.((key) => this.deliverKey(key));
+      if (unsubscribe !== undefined) {
+        this.keySourceAttached = true;
+        this.outerKeyUnsub = unsubscribe;
+      }
+    } else if (!wanted && this.keySourceAttached) {
+      this.keySourceAttached = false;
+      this.outerKeyUnsub?.();
+      this.outerKeyUnsub = undefined;
+    }
+  }
+
+  /**
+   * The keyboard claim gate. The topmost claimed entry is the only surface (or,
+   * without a claim, the focused surface) that hears a key: everything strictly
+   * below a claim receives nothing — inert by withheld delivery, not by a flag.
+   * Pointer/wheel/backdrop routing is the routing layer's job; it reads the same
+   * entry list.
+   */
+  private deliverKey(key: Key): boolean {
+    if (this.disposed) return false;
+    const claimIndex = this.activeClaimIndex();
+    const target = claimIndex === -1
+      ? this.focusedSurface
+      : this.entries[claimIndex]!.surface;
+    if (target === null) return false;
+    return target.deliverKey(key);
+  }
+
+  // Index of the topmost claimed entry, or -1 when nothing claims the keyboard.
+  private activeClaimIndex(): number {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      if (this.entries[i]!.claim) return i;
+    }
+    return -1;
+  }
+
+  // Base regions are contiguous at the bottom of the stack; this is where the
+  // band ends and the overlay stack begins.
+  private baseBandEnd(): number {
+    let end = 0;
+    while (end < this.entries.length && !this.entries[end]!.overlay) end++;
+    return end;
+  }
+
   private handleOuterResize(): void {
     // A resize handler may unmount a root (and dispose its surface), which
     // edits the list — walk a snapshot.
-    for (const surface of [...this.surfaces]) surface.notifyOuterResize();
+    for (const entry of [...this.entries]) entry.surface.notifyOuterResize();
     this.scheduleCompose();
   }
 
   private compose(): void {
     const { width, height } = this.screenSize();
-    // Layers are the surfaces in creation order: a later region paints over an
-    // earlier one. Each layer carries its own region rect as the clip, so a
-    // buffer painted for an older (larger) rect cannot spill into a neighbour.
+    // Layers follow the entry order: bottom-to-top. Each layer carries its own
+    // region rect as the clip, so a buffer painted for an older (larger) rect
+    // cannot spill into a neighbour.
     const layers: BufferLayer[] = [];
-    for (const surface of this.surfaces) {
+    for (const entry of this.entries) {
+      const surface = entry.surface;
       const buffer = surface.lastDrawnBuffer();
       if (buffer === null) continue;
       const rect = surface.regionRect();
+      // A scrim is the compositor's effect, not a property of the content
+      // buffer (surface buffers are opaque): a dim-only layer under the content,
+      // with a screen-wide clip, so the cells below keep their glyphs.
+      if (entry.scrim) {
+        layers.push({
+          buffer: EMPTY_SCRIM_BUFFER,
+          origin: { x: 0, y: 0 },
+          clip: { left: 0, top: 0, width, height },
+          scrim: true,
+        });
+      }
       layers.push({ buffer, origin: { x: rect.left, y: rect.top }, clip: rect });
     }
     this.outer.draw(composeBuffers(width, height, layers));
@@ -167,8 +332,8 @@ class ComposerImpl implements Composer {
     const size = this.outer.size();
     let contentWidth = 0;
     let contentHeight = 0;
-    for (const surface of this.surfaces) {
-      const rect = surface.regionRect();
+    for (const entry of this.entries) {
+      const rect = entry.surface.regionRect();
       contentWidth = Math.max(contentWidth, rect.left + rect.width);
       contentHeight = Math.max(contentHeight, rect.top + rect.height);
     }
@@ -258,8 +423,14 @@ class ComposerSurface implements Surface {
 
   onKey(handler: (key: Key) => unknown): () => void {
     if (!this.alive) return () => {};
+    const wasEmpty = this.keyHandlers.size === 0;
     this.keyHandlers.add(handler);
-    return () => { this.keyHandlers.delete(handler); };
+    if (wasEmpty) this.composer.surfaceKeyHandlersChanged();
+    return () => {
+      if (this.keyHandlers.delete(handler) && this.keyHandlers.size === 0) {
+        this.composer.surfaceKeyHandlersChanged();
+      }
+    };
   }
 
   onResize(handler: () => void): () => void {
@@ -346,12 +517,33 @@ class ComposerSurface implements Surface {
     this.keyHandlers.clear();
     this.resizeHandlers.clear();
     for (const stop of [...this.schemeUnsubs]) stop();
+    // detach() reconciles the outer key subscription with the handlers just
+    // dropped, and schedules the frame that no longer paints this surface.
     this.composer.detach(this);
   }
 
   /** Internal: the last frame the root painted, or null before its first draw. */
   lastDrawnBuffer(): Buffer | null {
     return this.buffer;
+  }
+
+  /** Internal: whether any root rendered into this surface is listening for keys. */
+  hasKeyHandlers(): boolean {
+    return this.keyHandlers.size > 0;
+  }
+
+  /**
+   * Internal: hand one key to this surface's subscribers. Only the composer
+   * calls this, and only while the surface is the active claim or the focused
+   * surface — that is the whole of "inert": no handler is ever reached.
+   */
+  deliverKey(key: Key): boolean {
+    if (!this.alive) return false;
+    let consumed = false;
+    for (const handler of [...this.keyHandlers]) {
+      if (handler(key) === true) consumed = true;
+    }
+    return consumed;
   }
 
   /** Internal: the region in screen coordinates — the layer's clip and origin. */
@@ -501,6 +693,22 @@ class ComposerSurface implements Surface {
     const bounded = Math.min(this.maxHeight ?? available, available);
     return Number.isFinite(bounded) ? Math.max(0, Math.floor(bounded)) : Number.POSITIVE_INFINITY;
   }
+}
+
+/**
+ * An overlay is a surface whose entry sits in the overlay band. Closing it is
+ * disposing it: the entry leaves the stack (composition and routing both read
+ * the one list), its handlers go quiet, and the claim it held is simply the
+ * topmost claimed entry no longer being there.
+ */
+class OverlaySurface extends ComposerSurface implements OverlayHandle {
+  close(): void {
+    this.dispose();
+  }
+
+  // An overlay's geometry is its spec. Moving it would desynchronize the
+  // region from the size the opener asked for; close and reopen instead.
+  move(_rect: Rect): void {}
 }
 
 function normalizeRect(rect: Rect): Rect {
