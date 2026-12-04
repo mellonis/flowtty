@@ -8,6 +8,57 @@ released together.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.
 
+## Unreleased
+
+### Added
+
+- **`@flowtty/compose` runs several render roots on one screen.** A composing
+  layer wraps an outer `Backend` and hands each root a `Surface` — itself a
+  `Backend`, so `render()` and every component and hook work unchanged — placed
+  in a region of one screen. Base regions form one band; `overlay()` inserts a
+  layer just above the entry that opened it, optionally claiming the keyboard and
+  dimming what is below with a scrim. Input keeps two independent axes: keys
+  follow the topmost claim (or the focused surface), and pointer events go to the
+  topmost region under the cursor, mapped into its coordinates. Everything below
+  a claim is inert because the composer withholds delivery — quiet below a claim,
+  with no tree mutated — and a pointer on the claim's backdrop reaches it as a
+  `backdrop` event. One tab ring crosses regions, a claim confines it, and the
+  break-glass chord releases a claim that would trap the terminal. The composer
+  also owns one selection over the composed buffer: `captureScopes` confines a
+  drag to a scope across region edges, what is painted is what is copied, and a
+  finished drag writes through the outer backend's clipboard and fires `onCopy`
+  once per gesture (`onError` reports a composer callback that throws).
+  `composeBuffers` and `routePointer` are exported for hosts that need the same
+  rules. See docs/composing.md.
+
+- **`<Portal>` and `PortalTarget`.** A subtree lays out against `target.size()`
+  in its own Yoga root and paints into `target.draw(...)` instead of the opener's
+  frame, while state, context, `useInput` and error boundaries stay in the tree
+  that opened it. Without a target — and under `renderToString`, which has no
+  second surface — the children render in place with the same bytes.
+  `PortalTarget` is the three-method structural seam in `@flowtty/core/host`;
+  `@flowtty/react` never imports the composer.
+
+- **`FocusGroup.loopFocus`.** Set `false` on a tree's outermost group and Tab at
+  its edge is left unconsumed, so a composing layer can advance its ring to the
+  next region. Inside the group Tab still moves and is consumed. The default is
+  `true`, the existing wrapping behaviour.
+
+- **Two optional backend hooks: `attachRenderer` and `captureScopes`.**
+  `attachRenderer` is an ownership signal — a render root attached, and the
+  returned function releases it — not a subscription; a composing layer uses it
+  to know whose tree owns content painted into a surface. `captureScopes` is
+  called after each paint with the selection geometry the tree drew, in frame
+  coordinates, so one selection can run over the composed screen. Ordinary
+  backends omit both and never see either call.
+
+- **A `--compose` release mode.** `npm run release:publish -- --compose`
+  publishes the `*-compose` fallback line: every published name and every
+  internal `@flowtty/*` dependency gains the suffix (names already ending in
+  `-compose` keep theirs), in lockstep with the normal alpha line. `--dry-run`
+  prints the name/version map and writes nothing. Never publish both lines at
+  one version — `@flowtty/compose` is unsuffixed in both.
+
 ## 1.0.0-alpha.42 — 2026-11-27
 
 ### Added
