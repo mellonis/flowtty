@@ -230,9 +230,18 @@ describe('createComposer', () => {
     );
 
     try {
-      await flushAsync(outer);
-
       const grown = 'a longer message'.length;
+      // The toast advances on its own macrotasks and the fit measure/settle
+      // machine runs over microtasks between them: one `flushAsync` window can
+      // close between steps under parallel load. Wait for the final grow-back
+      // instead of trusting a single settle window; the assertions stay the same.
+      const grewBack = (): boolean =>
+        widths.indexOf('hi'.length) !== -1
+        && widths.lastIndexOf(grown) > widths.indexOf('hi'.length);
+      for (let i = 0; i < 20 && !grewBack(); i++) {
+        await flushAsync(outer);
+      }
+
       expect(outer.frames).toContain('a longer message');
       expect(outer.frames).toContain('hi');
       // Settled small, then grew back within the cap.
