@@ -19,7 +19,14 @@ import {
 } from '@flowtty/core/host';
 import { composeBuffers, type BufferLayer } from './composeBuffers.js';
 import { routePointer, type SurfaceKey } from './routing.js';
-import type { ComposerCopyEvent, ComposerOptions, Rect, RegionSize, SurfaceSpec } from './types.js';
+import type {
+  ComposerCopyEvent,
+  ComposerErrorInfo,
+  ComposerOptions,
+  Rect,
+  RegionSize,
+  SurfaceSpec,
+} from './types.js';
 
 // One id per surface process-wide, so a log line naming an id stays unambiguous
 // when several composers are alive.
@@ -149,6 +156,7 @@ interface ResolvedOptions {
   breakGlass: boolean;
   breakGlassMs: number;
   onCopy: ((event: ComposerCopyEvent) => void) | undefined;
+  onError: ((info: ComposerErrorInfo) => void) | undefined;
 }
 
 /** Wrap an outer `Backend` and compose the regions its surfaces paint into. */
@@ -157,6 +165,7 @@ export function createComposer(outer: Backend, options: ComposerOptions = {}): C
     breakGlass: options.breakGlass ?? true,
     breakGlassMs: options.breakGlassMs ?? 400,
     onCopy: options.onCopy,
+    onError: options.onError,
   });
 }
 
@@ -532,7 +541,32 @@ class ComposerImpl implements Composer {
     // fires either way: `delivered: false` is the app's cue to run its own
     // clipboard tool, exactly as the single-root `onCopy` documents.
     const delivered = this.outer.copy?.(text) ?? false;
-    this.options.onCopy?.({ text, delivered, source: 'selection' });
+    this.runCallback(() => this.options.onCopy?.({ text, delivered, source: 'selection' }));
+  }
+
+  /**
+   * Run an app callback the way `render()` does: its throw cannot escape the
+   * key path. A `mouseup` resolves a drag, so an `onCopy` that shells out to
+   * `pbcopy` and gets ENOENT would otherwise swallow the rest of that key —
+   * the surfaces under the pointer would never hear it. Routed through
+   * `onError` as `source: 'callback'`; without one, reported to the console.
+   */
+  private runCallback(fn: () => void): void {
+    try {
+      fn();
+    } catch (error) {
+      if (this.options.onError === undefined) {
+        // The composer owns no render root to dispose: the app's own error
+        // handling stays in charge, so reporting is all this layer can do.
+        console.error(error);
+        return;
+      }
+      try {
+        this.options.onError({ error, source: 'callback' });
+      } catch {
+        // An onError that throws cannot break the key path either.
+      }
+    }
   }
 
   // Drop a selection and the highlight that shows it.

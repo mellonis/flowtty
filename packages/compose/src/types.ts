@@ -36,6 +36,16 @@ export interface ComposerCopyEvent {
   source: 'selection';
 }
 
+/**
+ * What a composer-level app callback that threw is reported as — the compose
+ * counterpart of the single-root `onError` info.
+ */
+export interface ComposerErrorInfo {
+  error: unknown;
+  /** The callback that threw. `onCopy` is the only one today. */
+  source: 'callback';
+}
+
 /** Options for `createComposer()`. */
 export interface ComposerOptions {
   /**
@@ -54,4 +64,14 @@ export interface ComposerOptions {
    * rule as the single-root `onCopy`. An empty selection fires nothing.
    */
   onCopy?: (event: ComposerCopyEvent) => void;
+  /**
+   * A composer-level app callback threw — today that is `onCopy`. The composer
+   * runs it on the key path (a mouseup resolves the drag), so the error is
+   * caught there rather than left to escape as an uncaughtException, and handed
+   * here with `source: 'callback'` — the same source a throwing single-root
+   * `onCopy` reports. Without this option the error is written to stderr. An
+   * `onError` that throws is swallowed the same way. Whatever the callback
+   * does, the key that came with it still reaches the surfaces.
+   */
+  onError?: (info: ComposerErrorInfo) => void;
 }

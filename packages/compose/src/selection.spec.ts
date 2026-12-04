@@ -388,6 +388,42 @@ describe('composed selection', () => {
     }
   });
 
+  // The composer's onCopy runs on the key path, exactly where a single-root
+  // onCopy does. An app callback that throws (a pbcopy spawn with ENOENT) must
+  // not escape the mouseup: the event goes through onError as `'callback'` and
+  // the key still reaches the surface that owns the pointer.
+  test('a throwing onCopy is reported and the mouseup still reaches the surface', async () => {
+    const seen: string[] = [];
+    const errors: { error: unknown; source: string }[] = [];
+    const outer = new TestBackend(20, 1);
+    const composer = createComposer(outer, {
+      onCopy: () => { throw new Error('pbcopy: ENOENT'); },
+      onError: (info) => { errors.push(info); },
+    });
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 1 } } });
+
+    function KeyEcho(): ReactNode {
+      useInput((key) => { seen.push(key.name); });
+      return createElement(Text, null, 'COPY ME');
+    }
+
+    const root = await render(createElement(KeyEcho), base, { selection: false });
+
+    try {
+      await flushAsync(outer);
+      expect(() => drag(outer, [0, 0], [6, 0])).not.toThrow();
+      await flush();
+      expect(errors).toHaveLength(1);
+      expect(errors[0]!.source).toBe('callback');
+      expect(seen).toEqual(['mousedown', 'mousedrag', 'mouseup']);
+      // The text went to the terminal before the app's callback was told about it.
+      expect(outer.clipboard).toEqual(['COPY ME']);
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+
   // A claim makes everything outside its own regions a backdrop event, and that
   // floor holds on the selection axis too: the modality promise is not bypassed
   // by a drag that would otherwise select the inert screen beneath.

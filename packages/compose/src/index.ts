@@ -4,4 +4,11 @@ export { composeBuffers } from './composeBuffers.js';
 export type { BufferLayer } from './composeBuffers.js';
 export { routePointer } from './routing.js';
 export type { RouteEntry, RouteResult, SurfaceKey } from './routing.js';
-export type { ComposerCopyEvent, ComposerOptions, Rect, RegionSize, SurfaceSpec } from './types.js';
+export type {
+  ComposerCopyEvent,
+  ComposerErrorInfo,
+  ComposerOptions,
+  Rect,
+  RegionSize,
+  SurfaceSpec,
+} from './types.js';
