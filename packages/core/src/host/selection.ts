@@ -7,7 +7,7 @@ import type { Key } from '../keys.js';
 import type { Container } from './host.js';
 import type { Rect } from './layout.js';
 import { contentRectOf, intersectRects } from './geometry.js';
-import { unselectableProbe } from './hitTest.js';
+import { captureScopeRegions, unselectableProbe } from './hitTest.js';
 
 /** A cell of the frame, 0-based — the coordinates mouse keys and `onLayout` use. */
 export interface Point {
@@ -45,6 +45,19 @@ export interface SelectionRow {
 export interface SelectionScope {
   clip: Rect;
   excluded: readonly Rect[];
+}
+
+/**
+ * The selection geometry one painted frame carries, in that frame's own
+ * coordinates. A composing layer collects these per surface after paint and
+ * runs one selection over the composed screen: `scopes` is exactly what
+ * `selectionScopeAt` would resolve for a press inside each `selectionScope`
+ * box, and `unselectable` is every opted-out rect in paint order, which is
+ * what carries the paint-order precedence across buffers.
+ */
+export interface CapturedScopes {
+  scopes: readonly SelectionScope[];
+  unselectable: readonly Rect[];
 }
 
 /** Pull a point into a rect, so a drag that leaves a pane selects to its edge
@@ -427,6 +440,34 @@ export function selectionScopeAt(container: Container, x: number, y: number, fra
         && r.top < clip.top + clip.height && r.top + r.height > clip.top,
     );
   return { clip, excluded };
+}
+
+/**
+ * The selection geometry a painted frame carries, resolved for every
+ * `selectionScope` box at once — the frame-wide form of {@link selectionScopeAt},
+ * for a composing layer that owns selection over several buffers. Each scope's
+ * clip is its content rect clipped by every clipping ancestor and by `frame`;
+ * its excluded rects are the `selectable={false}` regions painted after it,
+ * exactly as a press inside that scope would resolve them. `unselectable`
+ * carries every opted-out rect in paint order, so the composer can apply the
+ * same "painted before the scope is behind it" rule across surfaces.
+ */
+export function captureSelectionScopes(container: Container, frame: Rect): CapturedScopes {
+  const { scopes: boxes, unselectable } = captureScopeRegions(container);
+  const scopes: SelectionScope[] = [];
+  for (const box of boxes) {
+    const clip = intersectRects(box.clip, frame);
+    if (clip.width <= 0 || clip.height <= 0) continue;
+    const excluded = unselectable
+      .filter((region) => region.order > box.order)
+      .map((region) => region.rect)
+      .filter(
+        (rect) => rect.left < clip.left + clip.width && rect.left + rect.width > clip.left
+          && rect.top < clip.top + clip.height && rect.top + rect.height > clip.top,
+      );
+    scopes.push({ clip, excluded });
+  }
+  return { scopes, unselectable: unselectable.map((region) => region.rect) };
 }
 
 /** What a `SelectionController` needs from the render root that owns it. */

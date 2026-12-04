@@ -37,6 +37,16 @@ export interface UnselectableRegion {
   order: number;
 }
 
+/** One `selectionScope` box as the paint walk found it: the content rect its
+ *  cells are confined to (inside its own border/padding and every clipping
+ *  ancestor), and where it fell in paint order. `selectionScopeAt` resolves a
+ *  press against one of these; `captureSelectionScopes` reports all of them to
+ *  a composing layer. */
+export interface ScopeBox {
+  clip: Rect;
+  order: number;
+}
+
 interface Probe {
   /** The cell being looked for, or -1,-1 when the caller only wants regions. */
   x: number;
@@ -44,6 +54,8 @@ interface Probe {
   /** Ancestor-or-self chain of the topmost box over that cell, outermost first. */
   path: HitBox[];
   regions: UnselectableRegion[] | null;
+  /** Every painted `selectionScope` box, or null when the caller did not ask. */
+  scopes: ScopeBox[] | null;
   /** Boxes visited so far — the paint-order stamp on each entry. */
   order: number;
 }
@@ -76,6 +88,13 @@ function walk(
   if (off && probe.regions !== null) {
     const visible = intersectRects(clip, rect);
     if (visible.width > 0 && visible.height > 0) probe.regions.push({ rect: visible, order });
+  }
+  // A scope's cells are its content rect, clipped by every clipping ancestor —
+  // exactly what `selectionScopeAt` intersects for a press inside it. Nested
+  // scopes are listed in paint order, so the later one is the nearer one.
+  if (inst.props.selectionScope && probe.scopes !== null) {
+    const visible = intersectRects(clip, contentRectOf(inst, rect));
+    if (visible.width > 0 && visible.height > 0) probe.scopes.push({ clip: visible, order });
   }
 
   const scrolls = isScrollViewport(inst);
@@ -123,8 +142,8 @@ function walk(
   stack.pop();
 }
 
-function probeFrame(container: Container, x: number, y: number, regions: boolean): Probe {
-  const probe: Probe = { x, y, path: [], regions: regions ? [] : null, order: 0 };
+function probeFrame(container: Container, x: number, y: number, regions: boolean, scopes = false): Probe {
+  const probe: Probe = { x, y, path: [], regions: regions ? [] : null, scopes: scopes ? [] : null, order: 0 };
   for (const root of container.children) walk(root, 0, 0, null, false, [], probe);
   return probe;
 }
@@ -160,4 +179,19 @@ export function unselectableProbe(container: Container, x: number, y: number): {
  */
 export function unselectableRects(container: Container): Rect[] {
   return probeFrame(container, -1, -1, true).regions!.map((r) => r.rect);
+}
+
+/**
+ * Everything a selection over the committed frame needs from one paint walk:
+ * every `selectionScope` box (its content clip and paint order) and every
+ * on-screen `selectable={false}` region. One walk, because both answers must
+ * come from the same paint order the frame was drawn in — that order is what
+ * decides whether an opted-out region covers a scope or sits behind it.
+ */
+export function captureScopeRegions(container: Container): {
+  scopes: ScopeBox[];
+  unselectable: UnselectableRegion[];
+} {
+  const probe = probeFrame(container, -1, -1, true, true);
+  return { scopes: probe.scopes ?? [], unselectable: probe.regions ?? [] };
 }

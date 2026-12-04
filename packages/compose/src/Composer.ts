@@ -5,6 +5,18 @@ import {
   type Key,
   type TerminalColorScheme,
 } from '@flowtty/core';
+import {
+  applySelection,
+  clampToRect,
+  intersectRects,
+  rectContains,
+  selectionSegments,
+  selectionText,
+  type CapturedScopes,
+  type SelectionRange,
+  type SelectionScope,
+  type SelectionSegment,
+} from '@flowtty/core/host';
 import { composeBuffers, type BufferLayer } from './composeBuffers.js';
 import { routePointer, type SurfaceKey } from './routing.js';
 import type { ComposerOptions, Rect, RegionSize, SurfaceSpec } from './types.js';
@@ -177,6 +189,27 @@ class ComposerImpl implements Composer {
   private lastConsumedChord: { signature: string; at: number } | null = null;
   /** The surface the pointer was last routed to, for a coordinate-less mouseleave. */
   private lastPointerTarget: ComposerSurface | null = null;
+  /**
+   * Selection geometry each surface reported after paint, in that surface's
+   * own frame coordinates. The composer owns the one selection over the
+   * composed screen; these are its scopes, translated by the region origin.
+   */
+  private readonly capturedScopes = new Map<ComposerSurface, CapturedScopes>();
+  /** Captures made since the last compose; a tick's paints are merged there. */
+  private readonly pendingScopes = new Map<ComposerSurface, CapturedScopes[]>();
+  /** The last composed frame WITHOUT the selection highlight — what a copy reads. */
+  private lastComposed: Buffer | null = null;
+  /** The live selection over the composed screen, or null when nothing is selected. */
+  private selectionRange: SelectionRange | null = null;
+  /** Its cell runs, cached for the highlight and the content check. */
+  private highlight: readonly SelectionSegment[] = [];
+  /** The characters the selection covered when last computed, compared against
+   *  each new frame — a repaint that changes them drops the selection, exactly
+   *  as the single-root `SelectionController.observe` does. */
+  private selectionSnapshot = '';
+  private selectionFrameSize: { width: number; height: number } | null = null;
+  /** True between a left press and its release: only then does a drag extend. */
+  private selecting = false;
 
   constructor(outer: Backend, options: ResolvedOptions) {
     this.outer = outer;
@@ -272,6 +305,10 @@ class ComposerImpl implements Composer {
     for (const entry of [...this.entries]) entry.surface.dispose();
     this.entries.length = 0;
     this.focusedEntry = null;
+    this.capturedScopes.clear();
+    this.pendingScopes.clear();
+    this.clearSelectionState();
+    this.lastComposed = null;
   }
 
   /** Internal: coalesce every draw/move in one tick into ONE composed frame. */
@@ -301,12 +338,29 @@ class ComposerImpl implements Composer {
       this.focusedEntry = this.focusAfterRemoval(index, entry.opener);
     }
     if (this.lastPointerTarget === surface) this.lastPointerTarget = null;
+    // The surface no longer paints, so its selection geometry goes with it; a
+    // later capture from a portal into it cannot resurrect a stale scope.
+    this.capturedScopes.delete(surface);
+    this.pendingScopes.delete(surface);
     // A removed entry's claim is gone with it: the topmost claim still in the
     // list becomes active on the next key, no separate hand-over to forget.
     // The chord context changes with the topology too.
     this.lastConsumedChord = null;
     this.updateKeySubscription();
     this.scheduleCompose();
+  }
+
+  /**
+   * Internal: a surface handed in the selection geometry its last paint drew
+   * (`Backend.captureScopes`). Held until the next compose, which commits one
+   * merged set per surface — a surface that receives both its own frame and a
+   * portal's frame in one tick (an overlay with its own root) keeps both.
+   */
+  recordScopes(surface: ComposerSurface, captured: CapturedScopes): void {
+    if (this.disposed) return;
+    const pending = this.pendingScopes.get(surface);
+    if (pending === undefined) this.pendingScopes.set(surface, [captured]);
+    else pending.push(captured);
   }
 
   /**
@@ -370,6 +424,11 @@ class ComposerImpl implements Composer {
    */
   private handleKey(key: Key): boolean {
     if (this.disposed) return false;
+    // The composer owns selection over the composed screen: a drag is resolved
+    // here, before the key is routed to a surface. It never consumes the key —
+    // clicks and hover still reach the tree under the pointer, exactly as a
+    // single-root `render()` lets its selection and mouse controllers coexist.
+    this.handleSelectionKey(key);
     if (key.name === 'mouseleave') {
       // No coordinates to route by: clear the hover of whoever last had the
       // pointer. A leave is bookkeeping, not an app interaction — but a region
@@ -386,6 +445,185 @@ class ComposerImpl implements Composer {
     }
     if (key.x !== undefined && key.y !== undefined) return this.deliverPointer(key);
     return this.deliverKeyboard(key);
+  }
+
+  // ── Selection over the composed screen ─────────────────────────────────────
+  // One engine over the buffer `composeBuffers` produced: the same pure
+  // selection functions a single-root controller uses, with the scopes lifted
+  // across buffers. The entry order IS paint order, so a scope from a surface
+  // painted later wins a press it contains, and its opted-out cells are the
+  // ones that cover a scope beneath it.
+
+  private handleSelectionKey(key: Key): void {
+    switch (key.name) {
+      case 'mousedown': this.selectionPress(key); return;
+      case 'mousedrag': this.selectionExtend(key); return;
+      case 'mouseup': this.selectionRelease(); return;
+      // Mouse bookkeeping and wheels leave a selection alone, as in the
+      // single-root controller: content that scrolls under it is caught by the
+      // per-frame character check instead.
+      case 'wheelup': case 'wheeldown': case 'mousemove': case 'mouseleave': return;
+      default: this.dropSelection(); return;
+    }
+  }
+
+  private selectionPress(key: Key): void {
+    const had = this.selectionRange !== null;
+    // A new press always starts from nothing.
+    this.clearSelectionState();
+    if (key.button !== undefined && key.button !== 'left') {
+      if (had) this.scheduleCompose();
+      return;
+    }
+    if (key.x === undefined || key.y === undefined) {
+      if (had) this.scheduleCompose();
+      return;
+    }
+    const scope = this.selectionScopeFor(key.x, key.y);
+    // The press may have landed on the scope's own border or padding; the
+    // anchor belongs inside its content rect either way.
+    const anchor = this.snapToLead({ x: key.x, y: key.y }, scope.clip);
+    this.selectionRange = { anchor, head: anchor, clip: scope.clip, excluded: scope.excluded };
+    this.selecting = true;
+    // A fresh press shows no highlight until the drag extends it, exactly as
+    // the single-root controller does. A previous highlight still needs a frame
+    // without it.
+    if (had) this.scheduleCompose();
+  }
+
+  private selectionExtend(key: Key): void {
+    const range = this.selectionRange;
+    if (!this.selecting || range === null) return;
+    if (key.x === undefined || key.y === undefined) return;
+    const head = this.snapToLead({ x: key.x, y: key.y }, range.clip);
+    if (head.x === range.head.x && head.y === range.head.y) return;
+    this.selectionRange = { ...range, head };
+    this.recomputeSelection();
+    this.scheduleCompose();
+  }
+
+  private selectionRelease(): void {
+    if (!this.selecting) return;
+    this.selecting = false;
+    const range = this.selectionRange;
+    if (range === null) return;
+    // A press and a release on the same cell is a click: no selection, no copy.
+    if (range.head.x === range.anchor.x && range.head.y === range.anchor.y) {
+      this.dropSelection();
+      return;
+    }
+    const buffer = this.lastComposed;
+    if (buffer === null) return;
+    const text = selectionText(buffer, range);
+    // One write per screen, after the frame is on screen — the same rule the
+    // single-root copy path follows (docs/app.md, the clipboard).
+    if (text !== '') this.outer.copy?.(text);
+  }
+
+  // Drop a selection and the highlight that shows it.
+  private dropSelection(): void {
+    if (this.selectionRange === null && this.highlight.length === 0) return;
+    this.clearSelectionState();
+    this.scheduleCompose();
+  }
+
+  private clearSelectionState(): void {
+    this.selectionRange = null;
+    this.highlight = [];
+    this.selectionSnapshot = '';
+    this.selectionFrameSize = null;
+    this.selecting = false;
+  }
+
+  // Cache the highlight and the characters under it. The snapshot is compared
+  // against each new composed frame, so a repaint that changes the selected
+  // cells drops the selection rather than letting it sit over new text.
+  private recomputeSelection(): void {
+    const range = this.selectionRange;
+    this.highlight = range === null ? [] : selectionSegments(range);
+    const buffer = this.lastComposed;
+    this.selectionSnapshot = buffer === null ? '' : selectedChars(buffer, this.highlight);
+    this.selectionFrameSize = buffer === null ? null : { width: buffer.width, height: buffer.height };
+  }
+
+  private snapToLead(point: { x: number; y: number }, clip: Rect): { x: number; y: number } {
+    const clamped = clampToRect(point, clip);
+    const buffer = this.lastComposed;
+    if (buffer === null) return clamped;
+    const x = leadAt(buffer, clamped.x, clamped.y);
+    return x === clamped.x ? clamped : { x, y: clamped.y };
+  }
+
+  /**
+   * The scope a press at screen cell (x, y) selects within. A scope is found
+   * by the same rule the single-root controller uses — the nearest scope
+   * containing the press — lifted so entries painted later win, and their
+   * `selectable={false}` cells are the ones excluded from a scope beneath them.
+   * Outside every scope the whole composed screen is the scope, with every
+   * opted-out region taken out of it.
+   */
+  private selectionScopeFor(x: number, y: number): SelectionScope {
+    for (let index = this.entries.length - 1; index >= 0; index--) {
+      const entry = this.entries[index]!;
+      const region = entry.region();
+      // Only a surface that actually painted the cell can own what is there.
+      // An overlay opened but not rendered yet paints nothing (compose skips
+      // its null buffer), so it must not hide a scope beneath it.
+      if (entry.surface.lastDrawnBuffer() === null || !rectContains(region, x, y)) continue;
+      // This is the topmost surface at the press. Its scopes decide; a scope
+      // of a surface painted before it is behind its opaque cells ("a dialog
+      // over a pane covers the pane for both paint and copy"). Scopes are in
+      // paint order, so the last one containing the press is the nearest.
+      const captured = this.capturedScopes.get(entry.surface);
+      if (captured !== undefined) {
+        const at = entry.surface.origin();
+        for (let i = captured.scopes.length - 1; i >= 0; i--) {
+          const scope = captured.scopes[i]!;
+          const clip = intersectRects(translateRect(scope.clip, at), region);
+          if (clip.width <= 0 || clip.height <= 0 || !rectContains(clip, x, y)) continue;
+          return {
+            clip,
+            excluded: [
+              ...scope.excluded.map((rect) => translateRect(rect, at)),
+              // "A region painted before the scope is behind it": only later
+              // surfaces' opted-out cells cover this scope.
+              ...this.unselectableAfter(index),
+            ],
+          };
+        }
+      }
+      // On a painted surface that has no scope under the press: unscoped.
+      return this.unscopedSelection();
+    }
+    return this.unscopedSelection();
+  }
+
+  // The whole composed screen, with every opted-out region taken out of it.
+  private unscopedSelection(): SelectionScope {
+    const size = this.lastComposed ?? this.screenSize();
+    return {
+      clip: { left: 0, top: 0, width: size.width, height: size.height },
+      excluded: this.unselectableAfter(-1),
+    };
+  }
+
+  // Every opted-out rect of the surfaces painted after `index` (all of them
+  // for the unscoped case, -1), translated onto the composed screen and clipped
+  // to the region that actually painted it.
+  private unselectableAfter(index: number): Rect[] {
+    const out: Rect[] = [];
+    for (let i = index + 1; i < this.entries.length; i++) {
+      const entry = this.entries[i]!;
+      const captured = this.capturedScopes.get(entry.surface);
+      if (captured === undefined) continue;
+      const at = entry.surface.origin();
+      const region = entry.region();
+      for (const rect of captured.unselectable) {
+        const clipped = intersectRects(translateRect(rect, at), region);
+        if (clipped.width > 0 && clipped.height > 0) out.push(clipped);
+      }
+    }
+    return out;
   }
 
   /**
@@ -421,7 +659,13 @@ class ComposerImpl implements Composer {
       // No claim, no trap to escape: the break-glass state is meaningless.
       this.lastConsumedChord = null;
       const target = this.focusedEntry?.inputTarget;
-      if (target === undefined) return false;
+      if (target === undefined) {
+        // Focus can be left with no live owner (a removal whose only
+        // candidates were orphans). Tab is still the ring's: it enters at the
+        // edge the direction comes from, so a null focus is recoverable and
+        // never a place the keyboard order is stuck.
+        return key.name === 'tab' && this.advanceFocus(key.shift === true ? -1 : 1);
+      }
       if (target.deliverKey(key)) return true;
       // A Tab no subscriber took is the ring's: the focused tree left it at
       // its edge (a non-looping FocusGroup), so focus moves to the next
@@ -490,12 +734,23 @@ class ComposerImpl implements Composer {
    */
   private advanceFocus(direction: 1 | -1): boolean {
     if (this.entries.length === 0) return false;
+    const live = new Set(this.entries.map((entry) => entry.surface));
     const claimIndex = this.activeClaimIndex();
     if (claimIndex !== -1) {
-      this.focusedEntry = this.entries[claimIndex]!;
-      return true;
+      const claim = this.entries[claimIndex]!;
+      // A claim whose content lived in a disposed tree (its opener went away)
+      // is an orphan, so it may never become the focused surface. Keep a live
+      // focus if one is already held; otherwise fall back the way a removal
+      // does. Everything below the claim is inert, so the ring cannot walk to
+      // a lower entry here.
+      if (live.has(claim.inputTarget)) {
+        this.focusedEntry = claim;
+        return true;
+      }
+      if (this.focusedEntry !== null && live.has(this.focusedEntry.inputTarget)) return false;
+      this.focusedEntry = this.focusAfterRemoval(claimIndex, claim.opener);
+      return this.focusedEntry !== null;
     }
-    const live = new Set(this.entries.map((entry) => entry.surface));
     const ring: Entry[] = [];
     const seen = new Set<ComposerSurface>();
     for (const entry of this.entries) {
@@ -545,6 +800,7 @@ class ComposerImpl implements Composer {
   }
 
   private compose(): void {
+    this.commitScopes();
     const { width, height } = this.screenSize();
     // Layers follow the entry order: bottom-to-top. Each layer carries its own
     // region rect as the clip, so a buffer painted for an older (larger) rect
@@ -568,7 +824,40 @@ class ComposerImpl implements Composer {
       }
       layers.push({ buffer, origin: { x: rect.left, y: rect.top }, clip: rect });
     }
-    this.outer.draw(composeBuffers(width, height, layers));
+    const composed = composeBuffers(width, height, layers);
+    // A selection over text that changed is a lie: drop it when the newly
+    // composed cells differ from the ones it was made on, exactly as the
+    // single-root controller's `observe` does.
+    if (this.highlight.length > 0 && this.selectionChanged(composed)) this.clearSelectionState();
+    this.lastComposed = composed;
+    this.outer.draw(this.highlight.length === 0 ? composed : applySelection(composed, this.highlight));
+  }
+
+  private selectionChanged(buffer: Buffer): boolean {
+    const size = this.selectionFrameSize;
+    if (size !== null && (buffer.width !== size.width || buffer.height !== size.height)) return true;
+    return selectedChars(buffer, this.highlight) !== this.selectionSnapshot;
+  }
+
+  // Commit the captures made since the last frame: one set per surface, merged
+  // when a surface painted more than once (its own frame and a portal's). A
+  // surface that did not paint keeps what it reported last time.
+  private commitScopes(): void {
+    if (this.pendingScopes.size === 0) return;
+    for (const [surface, captures] of this.pendingScopes) {
+      if (captures.length === 1) {
+        this.capturedScopes.set(surface, captures[0]!);
+        continue;
+      }
+      const scopes: SelectionScope[] = [];
+      const unselectable: Rect[] = [];
+      for (const captured of captures) {
+        scopes.push(...captured.scopes);
+        unselectable.push(...captured.unselectable);
+      }
+      this.capturedScopes.set(surface, { scopes, unselectable });
+    }
+    this.pendingScopes.clear();
   }
 
   private screenSize(): { width: number; height: number } {
@@ -789,6 +1078,16 @@ class ComposerSurface implements Surface {
     return () => {
       this.renderers = Math.max(0, this.renderers - 1);
     };
+  }
+
+  /**
+   * The `Backend.captureScopes` seam: the selection geometry this surface's
+   * last paint drew, in its own frame coordinates. Forwarded to the composer,
+   * which owns the one selection over the composed screen.
+   */
+  captureScopes(captured: CapturedScopes): void {
+    if (!this.alive) return;
+    this.composer.recordScopes(this, captured);
   }
 
   /** Internal: whether a render root is currently attached to this surface. */
@@ -1023,4 +1322,27 @@ function isChord(key: Key): boolean {
 // A plain letter and Ctrl+letter are different chords, as they should be.
 function chordSignature(key: Key): string {
   return `${key.name}${key.ctrl ? ':ctrl' : ''}${key.meta ? ':meta' : ''}${key.shift ? ':shift' : ''}`;
+}
+
+// A rect from a surface's frame coordinates onto the composed screen.
+function translateRect(rect: Rect, at: { x: number; y: number }): Rect {
+  return { left: rect.left + at.x, top: rect.top + at.y, width: rect.width, height: rect.height };
+}
+
+// The lead cell of a wide glyph, so a selection anchor on its right half means
+// the glyph (the same rule the single-root controller applies).
+function leadAt(buffer: Buffer, x: number, y: number): number {
+  return x > 0 && buffer.get(x, y).char === '' ? x - 1 : x;
+}
+
+// The characters a selection covers, as one string — the cheap fingerprint the
+// content check compares between composed frames.
+function selectedChars(buffer: Buffer, segments: readonly SelectionSegment[]): string {
+  let out = '';
+  for (const segment of segments) {
+    for (let x = leadAt(buffer, segment.x0, segment.y); x < segment.x1; x++) {
+      out += buffer.get(x, segment.y).char;
+    }
+  }
+  return out;
 }

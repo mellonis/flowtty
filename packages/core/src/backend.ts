@@ -1,6 +1,7 @@
 import type { Buffer } from './cells.js';
 import type { Key } from './keys.js';
 import type { TerminalColorScheme } from './colorScheme.js';
+import type { CapturedScopes } from './host/selection.js';
 
 // The seam every renderer backend implements. Drawing is required; key input
 // and the inline static-region API are optional capabilities — detect at
@@ -39,13 +40,24 @@ export interface Backend {
    * A render root attached to (or detached from) this backend — an ownership
    * seam, not a subscription: the framework adapter calls it when a root
    * starts rendering into this backend, and the returned callback when that
-   * root stops. Only execactly a real render attach counts, which is what
+   * root stops. Only exactly a real render attach counts, which is what
    * makes it usable for "whose tree owns the content painted here" decisions
    * (a composing layer's overlay surface). Every ordinary backend omits this
-   * and never sees the call — the single-root path is unchanged. In family
-   * with the planned `captureScopes` (see docs/internal/plans/separate-roots).
+   * and never sees the call — the single-root path is unchanged.
    */
   attachRenderer?(): () => void;
+  /**
+   * After each paint, the selection geometry this tree drew, in frame
+   * coordinates: its `selectionScope` boxes (the regions a drag starting
+   * inside them may not leave, each with the `selectable={false}` cells
+   * painted over it) and every opted-out rect on the frame. A composing layer
+   * collects these per surface and runs one selection over the composed
+   * screen, which is how a scope in one region confines a drag that crosses
+   * into another. Called after `draw`, never inside it; the single-root path
+   * keeps selection in the adapter and every ordinary backend omits this, so
+   * it never sees the call and pays nothing for it.
+   */
+  captureScopes?(captured: CapturedScopes): void;
   dispose?(): void;
   /**
    * Whether the terminal is light or dark, and its default background when it

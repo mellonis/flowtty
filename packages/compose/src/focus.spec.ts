@@ -384,6 +384,90 @@ describe('focus ring', () => {
   // The ownership rule from Task 6, now applied to focus: an overlay whose
   // content is portaled from its opener owns no renderer, so focus names the
   // surface whose tree actually hears the keys — not the entry.
+  // Parked finding: the claim branch made the claimed entry the focus target
+  // without checking that its content still had a live tree. A claimed
+  // portaled overlay resolves to its opener's surface, so disposing the opener
+  // must not let Tab resurrect it.
+  test('a claimed portaled overlay whose opener is disposed never resurrects the disposed surface on Tab', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: rect(0, 10) });
+    const live = composer.surface({ size: rect(10, 10) });
+    const baseLog: string[] = [];
+    const liveLog: string[] = [];
+
+    const baseRoot = await render(createElement(OneField, { log: baseLog }), base);
+    const liveRoot = await render(createElement(OneField, { log: liveLog }), live);
+    // Opened from the base, claimed, and portaled: no root of its own, so its
+    // content and input belong to the base tree.
+    const modal = composer.overlay({ opener: base, claim: true, size: fit });
+
+    try {
+      await flushAsync(outer);
+      composer.focus(modal);
+      expect(composer.focused).toBe(base);
+
+      base.dispose?.();
+      await flushAsync(outer);
+      // The focus fallback lands on the live region, not the orphan.
+      expect(composer.focused).toBe(live);
+
+      // Tab inside the now-orphaned claim must not make the disposed base the
+      // focused surface again.
+      expect(() => outer.press({ name: 'tab' })).not.toThrow();
+      await flush();
+      expect(composer.focused).not.toBe(base);
+      expect(composer.focused).toBe(live);
+    } finally {
+      liveRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  // Parked finding: a removal can leave focus with no live owner at all (the
+  // entry and its portaled siblings all resolved to the removed tree), and Tab
+  // must still re-enter the ring instead of being stuck forever.
+  test('Tab re-enters the ring when a removal leaves focus with no live owner', async () => {
+    const outer = new TestBackend(30, 4);
+    const composer = createComposer(outer);
+    const first = composer.surface({ size: rect(0, 10) });
+    const second = composer.surface({ size: rect(10, 10) });
+    const firstLog: string[] = [];
+    const secondLog: string[] = [];
+
+    const firstRoot = await render(createElement(OneField, { log: firstLog }), first);
+    const secondRoot = await render(createElement(OneField, { log: secondLog }), second);
+    // Entries [first, second, overlay(≡second)]: the overlay owns no renderer,
+    // so its input target is the second tree.
+    const portaled = composer.overlay({ opener: second, size: fit });
+
+    try {
+      await flushAsync(outer);
+      composer.focus(portaled);
+      expect(composer.focused).toBe(second);
+
+      // The focused entry and the overlay both name the second tree; disposing
+      // it removes every live target the slot had, so focus falls to null.
+      second.dispose?.();
+      await flushAsync(outer);
+      expect(composer.focused).toBeNull();
+
+      // Tab is the ring's: it enters at the remaining live region.
+      expect(outer.press({ name: 'tab' })).toBe(true);
+      await flush();
+      expect(composer.focused).toBe(first);
+      outer.press({ name: 'a' });
+      await flush();
+      expect(firstLog[0]).toBe('a');
+      expect(secondLog).toEqual([]);
+    } finally {
+      secondRoot.unmount();
+      firstRoot.unmount();
+      composer.dispose();
+    }
+  });
+
   test('focus follows the input target, not the entry', async () => {
     const outer = new TestBackend(20, 4);
     const composer = createComposer(outer);

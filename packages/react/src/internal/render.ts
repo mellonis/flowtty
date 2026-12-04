@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from 'react';
 import { UNKNOWN_COLOR_SCHEME, type Backend, type Buffer, type Key, type TerminalColorScheme } from '@flowtty/core';
-import { getYoga, computeLayout, contentHeight, paint, takeApplyCounts, MouseController, SelectionController, type Point, type PortalSurfaceHit } from '@flowtty/core/host';
+import { getYoga, computeLayout, contentHeight, paint, takeApplyCounts, captureSelectionScopes, MouseController, SelectionController, type Point, type PortalSurfaceHit, type PortalTarget } from '@flowtty/core/host';
 import { createRoot, type Root } from './reconciler.js';
 import { PortalLayout, PortalHostContext, type PortalHost } from './portal-layout.js';
 import { InputContext, type InputSource, type KeySubscriber } from '../context/inputContext.js';
@@ -155,6 +155,12 @@ function backendOrigin(backend: Backend): { x: number; y: number } {
   return (backend as Backend & { origin?: () => { x: number; y: number } }).origin?.() ?? { x: 0, y: 0 };
 }
 
+// The frame rect `captureScopes` reports its geometry in: the painted buffer's
+// own cells, which is the coordinate space a surface's mouse keys arrive in.
+function frameRect(buffer: Buffer): { left: number; top: number; width: number; height: number } {
+  return { left: 0, top: 0, width: buffer.width, height: buffer.height };
+}
+
 export interface RenderHandle {
   /** Unmount the tree and restore the terminal. Idempotent. */
   unmount(): void;
@@ -272,6 +278,11 @@ export async function render(
       const portalFrame = paint(portalContainer, pWidth, pBounded ?? contentHeight(portalContainer));
       const p2 = onFrame ? performance.now() : 0;
       target.draw(portalFrame);
+      // A target that is also a composing layer's surface takes the portal
+      // subtree's selection geometry for its own frame. The portal seam itself
+      // stays the three methods; this is feature-detected like the Backend hook.
+      const sink = target as PortalTarget & { captureScopes?: NonNullable<Backend['captureScopes']> };
+      sink.captureScopes?.(captureSelectionScopes(portalContainer, frameRect(portalFrame)));
       portalLayoutMs += p1 - p0;
       portalPaintMs += p2 - p1;
     }
@@ -285,6 +296,10 @@ export async function render(
     // decorate() hands the frame straight back when nothing is selected, so a
     // buffer is only ever copied for an actual highlight.
     backend.draw(selection === null ? frame : selection.decorate(frame));
+    // After the frame is on screen: a composing layer collects these per
+    // surface and owns selection over the composed result. An ordinary backend
+    // omits the hook, so the single-root path never walks the tree for this.
+    backend.captureScopes?.(captureSelectionScopes(container, frameRect(frame)));
     paints += 1;
     overlayStale = false;
     if (onFrame) {

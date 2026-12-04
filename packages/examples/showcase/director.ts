@@ -41,6 +41,8 @@ export class ScriptedBackend implements Backend {
   bell: Backend['bell'];
   notify: Backend['notify'];
   copy: Backend['copy'];
+  attachRenderer: Backend['attachRenderer'];
+  captureScopes: Backend['captureScopes'];
 
   private readonly subscribers = new Set<(key: Key) => void>();
   private unsubscribeInner: (() => void) | undefined;
@@ -53,6 +55,11 @@ export class ScriptedBackend implements Backend {
     if (inner.bell) this.bell = () => inner.bell!();
     if (inner.notify) this.notify = (title, body) => inner.notify!(title, body);
     if (inner.copy) this.copy = (text) => inner.copy!(text);
+    // Ownership and selection geometry pass through like the other optional
+    // members: a decorator that hid them would make a composed surface look
+    // portaled (no renderer attached) and drop the scope rule.
+    if (inner.attachRenderer) this.attachRenderer = () => inner.attachRenderer!();
+    if (inner.captureScopes) this.captureScopes = (captured) => inner.captureScopes!(captured);
   }
 
   size(): { width: number; height: number } { return this.inner.size(); }
