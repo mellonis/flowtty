@@ -127,6 +127,12 @@ export interface Composer {
  * paint order and input routing both read it, and a claim/inert decision is
  * derived from it, never stored beside it.
  */
+// The leave key the composer synthesizes: the same key a backend sends when
+// the pointer leaves the window ('mouseleave', no coordinates). Hover lives in
+// each tree's own mouse controller, so the only channel to end it is the
+// tree's key stream — bookkeeping, not an app interaction.
+const POINTER_LEAVE: Key = { name: 'mouseleave', sequence: '', ctrl: false, meta: false, shift: false };
+
 interface Entry {
   readonly surface: ComposerSurface;
   /**
@@ -336,6 +342,10 @@ class ComposerImpl implements Composer {
    *  in the class because a surface's own state (its renderer attaching) moves
    *  the answer too. */
   updateKeyboardFocus(): void {
+    // The same change governs the pointer axis: a claim can put the pointer's
+    // hover holder strictly below its floor — inert — where the leave the
+    // pointer owes it would be withheld like any other key.
+    this.reconcilePointerHover();
     const next = this.keyboardTarget();
     if (next === this.lastKeyboardTarget) return;
     const previous = this.lastKeyboardTarget;
@@ -352,6 +362,47 @@ class ComposerImpl implements Composer {
   private setFocusedEntry(entry: Entry | null): void {
     this.focusedEntry = entry;
     this.updateKeyboardFocus();
+  }
+
+  /**
+   * The claim activation carve-out on the pointer axis. A claim activation can
+   * leave the pointer's hover holder inert: no key is ever delivered there
+   * again, so the `mouseleave` the pointer owes it could never arrive. The
+   * composer pays that one bookkeeping event itself, at the moment it happens
+   * — a hover may not outlive its tree's reachability. This is the only
+   * bookkeeping that crosses the inert line; app keys never do.
+   */
+  private reconcilePointerHover(): void {
+    const target = this.lastPointerTarget;
+    if (target === null || this.pointerHears(target)) return;
+    this.lastPointerTarget = null;
+    target.deliverKey(POINTER_LEAVE);
+  }
+
+  /**
+   * Pay the pointer's hover hand-off: one tree holds the pointer at a time, as
+   * a browser's hover lives on one element. A pointer key routed to a tree
+   * other than the holder — or to nobody — is the holder's leave first, its
+   * `mouseleave` before anything reaches the new one.
+   */
+  private handOffPointerHover(holder: ComposerSurface | null): void {
+    const previous = this.lastPointerTarget;
+    if (previous === holder) return;
+    this.lastPointerTarget = holder;
+    if (previous !== null && this.pointerHears(previous)) previous.deliverKey(POINTER_LEAVE);
+  }
+
+  /** Whether pointer delivery can reach this surface right now: it owns or
+   *  hears an entry at or above the active claim. Everything strictly below a
+   *  claim is inert by withheld delivery. */
+  private pointerHears(target: ComposerSurface): boolean {
+    const claimIndex = this.activeClaimIndex();
+    const floor = claimIndex === -1 ? 0 : claimIndex;
+    for (let i = floor; i < this.entries.length; i++) {
+      const entry = this.entries[i]!;
+      if (entry.inputTarget === target || entry.surface === target) return true;
+    }
+    return false;
   }
 
   focus(surface: Surface): void {
@@ -512,17 +563,13 @@ class ComposerImpl implements Composer {
     // single-root `render()` lets its selection and mouse controllers coexist.
     this.handleSelectionKey(key);
     if (key.name === 'mouseleave') {
-      // No coordinates to route by: clear the hover of whoever last had the
+      // No coordinates to route by: clear the hover of whoever held the
       // pointer. A leave is bookkeeping, not an app interaction — but a region
-      // a claim made inert still hears nothing, hover included.
+      // a claim made inert still hears nothing, hover included (its leave was
+      // paid at the activation; see `reconcilePointerHover`).
       const target = this.lastPointerTarget;
       this.lastPointerTarget = null;
-      if (target === null) return false;
-      const claimIndex = this.activeClaimIndex();
-      if (claimIndex !== -1) {
-        const live = this.entries.slice(claimIndex).some((entry) => entry.inputTarget === target);
-        if (!live) return false;
-      }
+      if (target === null || !this.pointerHears(target)) return false;
       return target.deliverKey(key);
     }
     if (key.x !== undefined && key.y !== undefined) return this.deliverPointer(key);
@@ -767,33 +814,40 @@ class ComposerImpl implements Composer {
    */
   private deliverPointer(key: Key): boolean {
     const result = routePointer(this.entries, this.screenSize(), key.x!, key.y!);
-    if (result.kind === 'drop' || result.surface === null) return false;
-    if (result.kind === 'backdrop' && isWheel(key)) return false;
-    // Every routing target is one of this composer's own surfaces; the public
-    // `Surface` is the shared shape routing may name.
-    const target = result.surface as ComposerSurface;
+    if (result.kind === 'drop' || result.surface === null) {
+      // Over nobody's cells: a motion here leaves whatever tree held the
+      // pointer. A press or wheel that lands nowhere is not motion — the web
+      // moves hover only when the pointer does.
+      if (key.name === 'mousemove') this.handOffPointerHover(null);
+      return false;
+    }
+    const target = result.surface;
     // Pixels decide: a click on a portal layer's own cells belongs to the tree
     // whose frame drew them — that tree's own mouse controller resolves its
     // boxes there, in its own frame's coordinates. A backdrop event belongs to
     // the claim as before, and cells no layer owns reach the surface's root as
     // before.
+    let receiver: ComposerSurface = target;
     if (result.kind !== 'backdrop') {
       const layer = target.portalLayerAt(result.local.x, result.local.y);
       const from = layer?.from as ComposerSurface | undefined;
-      if (from !== undefined && from !== target && typeof from.deliverKey === 'function') {
-        const origin = from.origin();
-        const owned: SurfaceKey = { ...key, x: key.x! - origin.x, y: key.y! - origin.y };
-        const consumed = from.deliverKey(owned);
-        this.lastPointerTarget = from;
-        return consumed;
-      }
+      if (from !== undefined && from !== target && typeof from.deliverKey === 'function') receiver = from;
+    }
+    // A motion whose owner differs from the tree that held the pointer pays
+    // that tree its leave first — one hover owner at a time.
+    if (key.name === 'mousemove') this.handOffPointerHover(receiver);
+    if (result.kind === 'backdrop' && isWheel(key)) return false;
+    if (receiver !== target) {
+      // Delegated to the owner tree: the key in that tree's frame coordinates
+      // (screen minus its origin), which is where its mouse walk reads them.
+      const origin = receiver.origin();
+      const owned: SurfaceKey = { ...key, x: key.x! - origin.x, y: key.y! - origin.y };
+      return receiver.deliverKey(owned);
     }
     const local: SurfaceKey = result.kind === 'backdrop'
       ? { ...key, x: result.local.x, y: result.local.y, backdrop: true }
       : { ...key, x: result.local.x, y: result.local.y };
-    const consumed = target.deliverKey(local);
-    this.lastPointerTarget = target;
-    return consumed;
+    return receiver.deliverKey(local);
   }
 
   /**

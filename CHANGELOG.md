@@ -24,6 +24,11 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
 
 ### Fixed
 
+- **Hover is handed off with the pointer.** One composed tree holds the pointer
+  at a time: a motion reaching another tree tells the previous one
+  `mouseleave` first, and a claim that makes the hover's holder inert pays that
+  leave itself — a stale hover highlight can no longer outlive the tree it is
+  on. A bare press or wheel does not move the hover; only the pointer does.
 - **A moved fit region re-settles at its new caps.** `move()` on a `fit`
   region re-runs the measure/settle cycle against the room at its new origin:
   moved against the edge, the region shrinks to what fits there instead of

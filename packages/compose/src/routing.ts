@@ -37,9 +37,9 @@ export interface RouteEntry {
 }
 
 /** Where one pointer event goes, and in whose coordinate space. */
-export interface RouteResult {
+export interface RouteResult<S extends Surface = Surface> {
   /** The surface whose subscribers hear it — the entry's input target. */
-  surface: Surface | null;
+  surface: S | null;
   /** The event position in that surface's local coordinates — the receiving
    *  root's frame cells, which is the coordinate space its tree (and any
    *  subtree it portaled elsewhere) reads pointer keys in. */
@@ -73,12 +73,12 @@ export interface RouteResult {
  * handlers agree on. Where the entry owns its own content the two are the
  * same surface and the mapping is identical to the region's own.
  */
-export function routePointer(
-  entries: readonly RouteEntry[],
+export function routePointer<E extends RouteEntry>(
+  entries: readonly E[],
   screen: { width: number; height: number },
   x: number,
   y: number,
-): RouteResult {
+): RouteResult<E['inputTarget']> {
   // Off-screen coordinates belong to no region and no claim plane.
   if (x < 0 || y < 0 || x >= screen.width || y >= screen.height) {
     return { surface: null, local: { x, y }, kind: 'drop' };

@@ -578,3 +578,74 @@ describe('the hit set is the paint set', () => {
     composer.dispose();
   });
 });
+
+describe('hover ownership', () => {
+  const billed = (label: string, events: string[]) => ({
+    onClick: () => {},
+    onHoverChange: (hovered: boolean) => events.push(`${label}:${hovered}`),
+  });
+
+  test('a claim clears the hover the pointer held on the tree it makes inert', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const events: string[] = [];
+    const root = await render(
+      createElement(Box, null, createElement(Text, billed('base', events), 'BASE')),
+      base,
+    );
+
+    try {
+      await flushAsync(outer);
+      outer.mouse('move', 1, 0);
+      await flush();
+      expect(events).toEqual(['base:true']);
+
+      // The pointer rests on the base tree's box when a modal of its own tree
+      // opens above it and claims the keyboard. The base tree is inert now and
+      // hears no keys — the leave the pointer owes it can never arrive later.
+      // The claim activation pays it now.
+      const modal = composer.overlay({ opener: base, claim: true, size: { kind: 'rect', rect: { left: 5, top: 1, width: 8, height: 2 } } });
+      const modalRoot = await render(createElement(Text, null, 'MODAL'), modal);
+      await flushAsync(outer);
+      expect(events).toEqual(['base:true', 'base:false']);
+      modalRoot.unmount();
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('the pointer leaving a tree for another hands its hover off', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 10, height: 4 } } });
+    const right = composer.surface({ size: { kind: 'rect', rect: { left: 10, top: 0, width: 10, height: 4 } } });
+    const events: string[] = [];
+    const leftRoot = await render(
+      createElement(Box, null, createElement(Text, billed('left', events), 'LEFT')),
+      left,
+    );
+    const rightRoot = await render(
+      createElement(Box, null, createElement(Text, billed('right', events), 'RIGHT')),
+      right,
+    );
+
+    try {
+      await flushAsync(outer);
+      outer.mouse('move', 2, 0);
+      await flush();
+      outer.mouse('move', 12, 0);
+      await flush();
+
+      // The hover moves with the pointer: `left` is told it was left before
+      // `right` is told it was entered — one hover owner at a time, as in a
+      // browser where the pointer crosses from one element to another.
+      expect(events).toEqual(['left:true', 'left:false', 'right:true']);
+    } finally {
+      rightRoot.unmount();
+      leftRoot.unmount();
+      composer.dispose();
+    }
+  });
+});
