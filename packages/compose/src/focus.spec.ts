@@ -612,3 +612,18 @@ test('a claimed overlay with its own root blurs the opener when that root attach
   root.unmount();
   composer.dispose();
 });
+
+test('a throwing focus handler cannot stop the other surface hearing', () => {
+  const outer = new TestBackend(40, 4);
+  const errors: string[] = [];
+  const composer = createComposer(outer, { onError: (info) => errors.push(info.source) });
+  const left = composer.surface({ size: rect(0, 20) });
+  const right = composer.surface({ size: rect(20, 20) });
+  const heard: string[] = [];
+  left.onFocusChange(() => { throw new Error('boom'); });
+  right.onFocusChange(() => heard.push('right'));
+  expect(() => composer.focus(right)).not.toThrow();
+  expect(heard).toEqual(['right']); // the winner still heard
+  expect(errors).toEqual(['callback']);
+  composer.dispose();
+});

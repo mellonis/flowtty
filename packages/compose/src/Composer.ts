@@ -325,8 +325,11 @@ class ComposerImpl implements Composer {
     if (next === this.lastKeyboardTarget) return;
     const previous = this.lastKeyboardTarget;
     this.lastKeyboardTarget = next;
-    previous?.notifyFocusChange();
-    next?.notifyFocusChange();
+    // A subscriber's throw must not stop the other surface from hearing — the
+    // same containment every composer callback gets (runCallback routes it to
+    // `onError` as `source: 'callback'`, or the console without one).
+    if (previous !== null) this.runCallback(() => previous.notifyFocusChange());
+    if (next !== null) this.runCallback(() => next.notifyFocusChange());
   }
 
   /** Internal: the focused entry moved. The keyboard target only changes when
