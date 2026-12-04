@@ -257,7 +257,8 @@ The trees know where the keyboard is. A surface reports its focus through the
 same optional backend seam as `attachRenderer`: inside the tree `useFocus()` —
 and so every component's focused look, the caret included — counts only while
 its surface holds the keys, and `useSurfaceFocus()` gives the chrome around them
-the same answer. Crossing the split or closing a modal therefore blurs the
+the same answer. Crossing the split — or closing a modal rendered into its own
+surface; a portaled modal keeps its opener's tree focused — therefore blurs the
 fields of the tree that lost the keyboard, with nothing to wire at the app
 level:
 
