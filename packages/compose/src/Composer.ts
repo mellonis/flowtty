@@ -293,8 +293,9 @@ class ComposerImpl implements Composer {
     });
     // A new claim is a new chord context; never pair a press from before it.
     this.lastConsumedChord = null;
-    // A claimed overlay owns the keyboard the moment it exists, though the
-    // focused entry has not moved (see Composer.overlay).
+    // A claim can change the keyboard answer the moment it opens — though an
+    // entry whose content is still portaled into its opener's tree names the
+    // opener, so this is often a no-op until a root of its own attaches.
     this.updateKeyboardFocus();
     return surface;
   }
@@ -316,8 +317,10 @@ class ComposerImpl implements Composer {
   }
 
   /** Internal: the keyboard target changed; the surface that lost it hears
-   *  first, then the one that gained it. A no-change move fires nothing. */
-  private updateKeyboardFocus(): void {
+   *  first, then the one that gained it. A no-change move fires nothing. Public
+   *  in the class because a surface's own state (its renderer attaching) moves
+   *  the answer too. */
+  updateKeyboardFocus(): void {
     const next = this.keyboardTarget();
     if (next === this.lastKeyboardTarget) return;
     const previous = this.lastKeyboardTarget;
@@ -1216,8 +1219,13 @@ class ComposerSurface implements Surface {
   attachRenderer(): () => void {
     if (!this.alive) return () => {};
     this.renderers += 1;
+    // An overlay's input target flips with its first real attach (see
+    // Entry.inputTarget), so the keyboard answer — and the notification —
+    // moves with the renderer, not with the surface's creation.
+    this.composer.updateKeyboardFocus();
     return () => {
       this.renderers = Math.max(0, this.renderers - 1);
+      this.composer.updateKeyboardFocus();
     };
   }
 

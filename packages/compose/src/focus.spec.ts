@@ -578,3 +578,37 @@ describe('surface focus', () => {
     expect(heard).toEqual(['left', 'right', 'left']); // the dead one never heard its own blur
   });
 });
+
+test('a claimed overlay with its own root blurs the opener when that root attaches', async () => {
+  const outer = new TestBackend(40, 4);
+  const composer = createComposer(outer);
+  const left = composer.surface({ size: rect(0, 20) });
+  const right = composer.surface({ size: rect(20, 20) });
+  function Trap() {
+    useInput((key) => key.ctrl === true && key.name === 'c');
+    return createElement(Text, null, 'trap');
+  }
+  const overlay = composer.overlay({ opener: left, claim: true, size: rect(0, 20) });
+  const heard: string[] = [];
+  left.onFocusChange(() => heard.push('left'));
+  right.onFocusChange(() => heard.push('right'));
+  overlay.onFocusChange(() => heard.push('overlay'));
+
+  // Portaled (no renderer yet): the opener's tree owns the content and the keys.
+  expect(overlay.isFocused()).toBe(false);
+  expect(left.isFocused()).toBe(true);
+
+  // The attach flips the keyboard answer (see Entry.inputTarget): the opener
+  // must hear its blur, and so must the overlay its focus.
+  const root = await render(createElement(Trap), overlay);
+  expect(overlay.isFocused()).toBe(true);
+  expect(left.isFocused()).toBe(false);
+  expect(heard).toEqual(['left', 'overlay']);
+
+  // Release: the overlay hears its blur, the entry below gains the keyboard.
+  outer.press({ name: 'c', ctrl: true });
+  outer.press({ name: 'c', ctrl: true });
+  expect(heard).toEqual(['left', 'overlay', 'overlay', 'right']);
+  root.unmount();
+  composer.dispose();
+});
