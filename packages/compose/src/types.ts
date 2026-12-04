@@ -21,6 +21,21 @@ export interface SurfaceSpec {
   size: RegionSize;
 }
 
+/**
+ * What a composed drag copied — the composer's counterpart of the single-root
+ * `CopyEvent`. `delivered` says whether the outer backend wrote a clipboard
+ * sequence, not whether the clipboard changed (no terminal answers that), so a
+ * `false` is the app's cue to fall back on `pbcopy` / `wl-copy` / `clip.exe`.
+ */
+export interface ComposerCopyEvent {
+  /** The text that was copied, exactly as it went to the outer backend. */
+  text: string;
+  /** Whether `outer.copy` reported that a clipboard sequence was written. */
+  delivered: boolean;
+  /** A finished drag is the only composed copy source today. */
+  source: 'selection';
+}
+
 /** Options for `createComposer()`. */
 export interface ComposerOptions {
   /**
@@ -32,4 +47,11 @@ export interface ComposerOptions {
   breakGlass?: boolean;
   /** The window for the break-glass chord, in milliseconds. Default 400. */
   breakGlassMs?: number;
+  /**
+   * A composed drag finished and selected text. Fires once per gesture, after
+   * the frame is on screen and never from inside `draw()`, whether or not the
+   * outer backend accepted the text (`delivered`) — the same "fires either way"
+   * rule as the single-root `onCopy`. An empty selection fires nothing.
+   */
+  onCopy?: (event: ComposerCopyEvent) => void;
 }

@@ -19,7 +19,7 @@ import {
 } from '@flowtty/core/host';
 import { composeBuffers, type BufferLayer } from './composeBuffers.js';
 import { routePointer, type SurfaceKey } from './routing.js';
-import type { ComposerOptions, Rect, RegionSize, SurfaceSpec } from './types.js';
+import type { ComposerCopyEvent, ComposerOptions, Rect, RegionSize, SurfaceSpec } from './types.js';
 
 // One id per surface process-wide, so a log line naming an id stays unambiguous
 // when several composers are alive.
@@ -148,6 +148,7 @@ const EMPTY_SCRIM_BUFFER = new Buffer(0, 0);
 interface ResolvedOptions {
   breakGlass: boolean;
   breakGlassMs: number;
+  onCopy: ((event: ComposerCopyEvent) => void) | undefined;
 }
 
 /** Wrap an outer `Backend` and compose the regions its surfaces paint into. */
@@ -155,6 +156,7 @@ export function createComposer(outer: Backend, options: ComposerOptions = {}): C
   return new ComposerImpl(outer, {
     breakGlass: options.breakGlass ?? true,
     breakGlassMs: options.breakGlassMs ?? 400,
+    onCopy: options.onCopy,
   });
 }
 
@@ -479,6 +481,12 @@ class ComposerImpl implements Composer {
       if (had) this.scheduleCompose();
       return;
     }
+    // A claim's floor holds on the selection axis too: a press on its backdrop
+    // territory is the claim's event, never the start of a screen selection.
+    if (!this.selectionAllowedAt(key.x, key.y)) {
+      if (had) this.scheduleCompose();
+      return;
+    }
     const scope = this.selectionScopeFor(key.x, key.y);
     // The press may have landed on the scope's own border or padding; the
     // anchor belongs inside its content rect either way.
@@ -495,6 +503,9 @@ class ComposerImpl implements Composer {
     const range = this.selectionRange;
     if (!this.selecting || range === null) return;
     if (key.x === undefined || key.y === undefined) return;
+    // The same floor on the way: moving onto backdrop territory does not
+    // extend the selection (it stays where the last live cell was).
+    if (!this.selectionAllowedAt(key.x, key.y)) return;
     const head = this.snapToLead({ x: key.x, y: key.y }, range.clip);
     if (head.x === range.head.x && head.y === range.head.y) return;
     this.selectionRange = { ...range, head };
@@ -515,9 +526,13 @@ class ComposerImpl implements Composer {
     const buffer = this.lastComposed;
     if (buffer === null) return;
     const text = selectionText(buffer, range);
+    if (text === '') return;
     // One write per screen, after the frame is on screen — the same rule the
-    // single-root copy path follows (docs/app.md, the clipboard).
-    if (text !== '') this.outer.copy?.(text);
+    // single-root copy path follows (docs/app.md, the clipboard). The event
+    // fires either way: `delivered: false` is the app's cue to run its own
+    // clipboard tool, exactly as the single-root `onCopy` documents.
+    const delivered = this.outer.copy?.(text) ?? false;
+    this.options.onCopy?.({ text, delivered, source: 'selection' });
   }
 
   // Drop a selection and the highlight that shows it.
@@ -552,6 +567,18 @@ class ComposerImpl implements Composer {
     if (buffer === null) return clamped;
     const x = leadAt(buffer, clamped.x, clamped.y);
     return x === clamped.x ? clamped : { x, y: clamped.y };
+  }
+
+  /**
+   * Whether the selection axis is live at a screen cell. With no claim it
+   * always is — the composed screen is one text surface. With a claim active,
+   * only its own regions are; everything else is the claim's backdrop
+   * territory, and modality means a drag there cannot select what the claim
+   * covers. This is the pointer-routing rule applied to the selection axis.
+   */
+  private selectionAllowedAt(x: number, y: number): boolean {
+    if (this.activeClaimIndex() === -1) return true;
+    return routePointer(this.entries, this.screenSize(), x, y).kind === 'region';
   }
 
   /**

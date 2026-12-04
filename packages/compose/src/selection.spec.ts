@@ -2,7 +2,8 @@ import { createElement, Fragment, type ReactNode } from 'react';
 import { describe, expect, test } from 'vitest';
 import { Box, Portal, Text, render, useInput } from '@flowtty/react';
 import { TestBackend, flush, flushAsync } from '@flowtty/core/testing';
-import { createComposer } from './index.js';
+import { createComposer, type ComposerCopyEvent } from './index.js';
+import type { SurfaceKey } from './routing.js';
 
 // Selection rides the ordinary key path, which a backend only starts feeding
 // once something subscribes to it — so every fixture keeps one subscriber (see
@@ -12,10 +13,30 @@ function Listening({ children }: { children?: ReactNode }): ReactNode {
   return createElement(Fragment, null, children);
 }
 
+// A claiming overlay's root: records what it hears, backdrop events included.
+function ClaimProbe({ seen }: { seen: { name: string; backdrop: boolean | undefined }[] }): ReactNode {
+  useInput((key) => {
+    seen.push({ name: key.name, backdrop: (key as SurfaceKey).backdrop });
+  });
+  return createElement(Text, null, 'MODAL');
+}
+
 function drag(backend: TestBackend, from: [number, number], to: [number, number]): void {
   backend.mouse('down', from[0], from[1]);
   backend.mouse('drag', to[0], to[1]);
   backend.mouse('up', to[0], to[1]);
+}
+
+// Every cell of the last frame that came back inverse — the composer's
+// selection highlight is the only thing that may put one there.
+function inverseCells(backend: TestBackend): string[] {
+  const buffer = backend.lastBuffer;
+  if (buffer === null) return [];
+  const out: string[] = [];
+  for (let y = 0; y < buffer.height; y++) {
+    for (let x = 0; x < buffer.width; x++) if (buffer.get(x, y).style.inverse) out.push(`${x},${y}`);
+  }
+  return out;
 }
 
 describe('composed selection', () => {
@@ -225,6 +246,60 @@ describe('composed selection', () => {
     }
   });
 
+  // Clause (a) of the precedence rule: a drag inside a scope loses exactly the
+  // opted-out regions painted OVER that scope (here chrome on a later surface)
+  // and keeps the scope's un-occluded cells.
+  test("an opaque region painted over a scope opts out of the scope's copy", async () => {
+    const outer = new TestBackend(20, 3);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 3 } } });
+    const chrome = composer.overlay({
+      opener: base,
+      size: { kind: 'rect', rect: { left: 5, top: 1, width: 10, height: 1 } },
+    });
+
+    const baseRoot = await render(
+      createElement(
+        Listening,
+        null,
+        createElement(
+          Box,
+          { flexDirection: 'column', width: 20, height: 3, selectionScope: true },
+          createElement(Text, null, 'AAAAAAAAAAAAAAAAAAAA'),
+          createElement(Text, null, 'BBBBBBBBBBBBBBBBBBBB'),
+          createElement(Text, null, 'CCCCCCCCCCCCCCCCCCCC'),
+        ),
+      ),
+      base,
+      { selection: false },
+    );
+    // Chrome painted after the scope, opted out of selection, covering the
+    // middle of the scope's second row.
+    const chromeRoot = await render(
+      createElement(
+        Box,
+        { selectable: false, width: 10, height: 1 },
+        createElement(Text, null, 'SECRET'),
+      ),
+      chrome,
+      { selection: false },
+    );
+
+    try {
+      await flushAsync(outer);
+      drag(outer, [0, 0], [19, 2]);
+      await flush();
+      expect(outer.clipboard).toEqual([
+        'AAAAAAAAAAAAAAAAAAAA\nBBBBBBBBBB\nCCCCCCCCCCCCCCCCCCCC',
+      ]);
+      expect(outer.clipboard[0]).not.toContain('SECRET');
+    } finally {
+      chromeRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
   test('a drag cannot leak out of a scope across a region edge', async () => {
     const outer = new TestBackend(24, 4);
     const composer = createComposer(outer);
@@ -254,6 +329,110 @@ describe('composed selection', () => {
       await flush();
       expect(outer.clipboard).toEqual(['LEFT']);
     } finally {
+      rightRoot.unmount();
+      leftRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  // A composed copy is an event of the composer, not of any one root: one
+  // finished gesture, one event, whether or not the terminal accepted the text.
+  test('a finished drag reports one onCopy event with its text', async () => {
+    const events: ComposerCopyEvent[] = [];
+    const outer = new TestBackend(20, 1);
+    const composer = createComposer(outer, { onCopy: (event) => events.push(event) });
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 1 } } });
+
+    const root = await render(
+      createElement(Listening, null, createElement(Text, null, 'COPY ME')),
+      base,
+      { selection: false },
+    );
+
+    try {
+      await flushAsync(outer);
+      drag(outer, [0, 0], [6, 0]);
+      await flush();
+      expect(events).toEqual([{ text: 'COPY ME', delivered: true, source: 'selection' }]);
+      expect(outer.clipboard).toEqual(['COPY ME']);
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+
+  // The pbcopy fallback: the event still fires when the terminal has no OSC 52,
+  // so the app can deliver the text itself.
+  test('onCopy fires with delivered false when the terminal has no clipboard', async () => {
+    const events: ComposerCopyEvent[] = [];
+    const outer = new TestBackend(20, 1);
+    outer.clipboardAvailable = false;
+    const composer = createComposer(outer, { onCopy: (event) => events.push(event) });
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 1 } } });
+
+    const root = await render(
+      createElement(Listening, null, createElement(Text, null, 'COPY ME')),
+      base,
+      { selection: false },
+    );
+
+    try {
+      await flushAsync(outer);
+      drag(outer, [0, 0], [6, 0]);
+      await flush();
+      expect(outer.clipboard).toEqual([]);
+      expect(events).toEqual([{ text: 'COPY ME', delivered: false, source: 'selection' }]);
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+
+  // A claim makes everything outside its own regions a backdrop event, and that
+  // floor holds on the selection axis too: the modality promise is not bypassed
+  // by a drag that would otherwise select the inert screen beneath.
+  test('a claim makes the selection axis inert outside its regions', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 10, height: 4 } } });
+    const right = composer.surface({ size: { kind: 'rect', rect: { left: 10, top: 0, width: 10, height: 4 } } });
+
+    const leftRoot = await render(
+      createElement(Listening, null, createElement(Text, null, 'LEFT')),
+      left,
+      { selection: false },
+    );
+    const rightRoot = await render(createElement(Text, null, 'RIGHT'), right, { selection: false });
+    const modal = composer.overlay({
+      opener: left,
+      claim: true,
+      size: { kind: 'rect', rect: { left: 5, top: 1, width: 10, height: 2 } },
+    });
+    const seen: { name: string; backdrop: boolean | undefined }[] = [];
+    const modalRoot = await render(createElement(ClaimProbe, { seen }), modal, { selection: false });
+
+    try {
+      await flushAsync(outer);
+      // Row 0 is outside the claim: inert. The same press is the claim's
+      // backdrop event, but it must not start a selection of what is beneath.
+      drag(outer, [0, 0], [19, 0]);
+      await flush();
+      expect(outer.clipboard).toEqual([]);
+      expect(inverseCells(outer)).toEqual([]);
+      expect(seen).toEqual([
+        { name: 'mousedown', backdrop: true },
+        { name: 'mousedrag', backdrop: true },
+        { name: 'mouseup', backdrop: true },
+      ]);
+
+      // With the claim gone the same gesture is the composed-screen copy again.
+      modal.close();
+      await flushAsync(outer);
+      drag(outer, [0, 0], [19, 0]);
+      await flush();
+      expect(outer.clipboard).toEqual(['LEFT      RIGHT']);
+    } finally {
+      modalRoot.unmount();
       rightRoot.unmount();
       leftRoot.unmount();
       composer.dispose();
