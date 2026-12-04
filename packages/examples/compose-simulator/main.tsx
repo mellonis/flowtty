@@ -9,7 +9,7 @@ import { createToastStore, mountSimulator, TOAST_MESSAGES } from './scene.js';
 const backend = new TtyBackend(process.stdout, process.stdin, { mouse: true });
 const composer = createComposer(backend);
 const toasts = createToastStore(4);
-const simulator = await mountSimulator(composer, backend.size(), toasts);
+const simulator = await mountSimulator(composer, backend, toasts);
 
 let nextToast = 0;
 const timer = setInterval(() => {

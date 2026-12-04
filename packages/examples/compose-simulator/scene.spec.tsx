@@ -29,7 +29,7 @@ async function mount(): Promise<Harness> {
   const outer = new TestBackend(WIDTH, HEIGHT);
   const composer = createComposer(outer);
   const toasts = createToastStore(6);
-  const sim = await mountSimulator(composer, { width: WIDTH, height: HEIGHT }, toasts);
+  const sim = await mountSimulator(composer, outer, toasts);
   await flushAsync(outer);
   return { outer, composer, sim, toasts };
 }
@@ -105,10 +105,12 @@ test('the worked case composes: two zones, a toast corner, a modal with scrim', 
     expect(h.composer.focused).toBe(h.sim.left);
 
     const lines = h.outer.lastFrame.split('\n');
-    const modalRow = lines.findIndex((line) => line.includes('compose'));
+    // The modal's border title ' compose ' — bare 'compose' also matches the
+    // chat's "the composer keeps roots apart" row.
+    const modalRow = lines.findIndex((line) => line.includes(' compose '));
     expect(modalRow).toBeGreaterThanOrEqual(6);
     expect(modalRow).toBeLessThanOrEqual(10);
-    const modalCol = lines[modalRow]!.indexOf('compose');
+    const modalCol = lines[modalRow]!.indexOf(' compose ');
     expect(modalCol).toBeGreaterThanOrEqual(14);
     expect(modalCol).toBeLessThanOrEqual(26);
 
@@ -244,6 +246,54 @@ test("the break-glass chord releases the modal's claim without exiting", async (
     h.outer.type('ok');
     await flush();
     expect(regionText(h.outer.lastBuffer, RIGHT)).toContain('draft: "ok"');
+  } finally {
+    h.sim.dispose();
+  }
+});
+
+test('a terminal resize reflows the scene: the split follows and the toast corner stays anchored', async () => {
+  const h = await mount();
+  try {
+    // The terminal grew. The zones tile the new screen: half + remainder.
+    h.outer.resize(100, 30);
+    await flushAsync(h.outer);
+    expect(h.sim.left.size()).toEqual({ width: 50, height: 30 });
+    expect(h.sim.right.size()).toEqual({ width: 50, height: 30 });
+    expect(regionText(h.outer.lastBuffer, { left: 0, top: 0, width: 50, height: 30 })).toContain('BOARD');
+    expect(regionText(h.outer.lastBuffer, { left: 50, top: 0, width: 50, height: 30 })).toContain('CHAT');
+
+    // The toast corner stays anchored to the NEW right edge (width - 28 - 2):
+    // at the mount size it sat at x = 50, and must have moved with the screen.
+    h.toasts.push('toast: resized');
+    await flushAsync(h.outer);
+    const toast = findText(h.outer, 'toast: resized');
+    expect(toast).not.toBeNull();
+    expect(toast!.x).toBeGreaterThanOrEqual(65);
+  } finally {
+    h.sim.dispose();
+  }
+});
+
+test('the modal centers on the screen as it is when it opens, not as it was at mount', async () => {
+  const h = await mount();
+  try {
+    h.outer.resize(100, 30);
+    await flushAsync(h.outer);
+    h.outer.press({ name: 'o' });
+    await flushAsync(h.outer);
+
+    // modalRect on 100x30 is 48x7 at (26, 11) — the border title ' compose '
+    // lands on its top-left. Centered on the mount screen it sat at (17, 8).
+    const lines = h.outer.lastFrame.split('\n');
+    const modalRow = lines.findIndex((line) => line.includes(' compose '));
+    expect(modalRow).toBeGreaterThanOrEqual(10);
+    expect(modalRow).toBeLessThanOrEqual(12);
+    const modalCol = lines[modalRow]!.indexOf(' compose ');
+    expect(modalCol).toBeGreaterThanOrEqual(26);
+    expect(modalCol).toBeLessThanOrEqual(30);
+
+    // ...and the scrim covers the new screen's corner.
+    expect(h.outer.lastBuffer!.get(0, 0).style.dim).toBe(true);
   } finally {
     h.sim.dispose();
   }

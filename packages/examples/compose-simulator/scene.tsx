@@ -23,6 +23,7 @@ import {
   type SelectItem,
 } from '@flowtty/react';
 import type { Composer, OverlayHandle, Surface, SurfaceKey } from '@flowtty/compose';
+import type { Backend } from '@flowtty/core';
 
 /** The terminal area the scene lays itself out on. */
 export interface ScreenSize {
@@ -107,8 +108,13 @@ function rightRect(screen: ScreenSize): { left: number; top: number; width: numb
   return { left, top: 0, width: screen.width - left, height: screen.height };
 }
 
+// The toast corner's anchor: its right edge hangs two cells off the screen's.
+function toastRect(screen: ScreenSize): { left: number; top: number; width: number; height: number } {
+  return { left: Math.max(0, screen.width - TOAST_MAX_WIDTH - 2), top: 1, width: 0, height: 0 };
+}
+
 // A rect overlay cannot size to its content, so the modal gets a fixed panel
-// centered on whatever screen the scene was given.
+// centered on the screen as it is WHEN THE MODAL OPENS.
 function modalRect(screen: ScreenSize): { left: number; top: number; width: number; height: number } {
   const width = Math.min(48, Math.max(20, screen.width - 8));
   const height = Math.min(7, Math.max(5, screen.height - 4));
@@ -123,7 +129,8 @@ function modalRect(screen: ScreenSize): { left: number; top: number; width: numb
 interface LeftZoneProps {
   composer: Composer;
   surface: Surface;
-  screen: ScreenSize;
+  /** The screen as it is now — the modal centers on the one in force at open. */
+  getScreen: () => ScreenSize;
 }
 
 /**
@@ -132,7 +139,7 @@ interface LeftZoneProps {
  * the draft and the submit read this tree's state while the pixels land in the
  * overlay region.
  */
-export function LeftZone({ composer, surface, screen }: LeftZoneProps): ReactNode {
+export function LeftZone({ composer, surface, getScreen }: LeftZoneProps): ReactNode {
   const [cursor, setCursor] = useState(0);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]!.value);
   const [lastAction, setLastAction] = useState('(nothing sent yet)');
@@ -154,7 +161,7 @@ export function LeftZone({ composer, surface, screen }: LeftZoneProps): ReactNod
       opener: surface,
       claim: true,
       scrim: true,
-      size: { kind: 'rect', rect: modalRect(screen) },
+      size: { kind: 'rect', rect: modalRect(getScreen()) },
     }));
   };
 
@@ -336,13 +343,17 @@ export interface SimulatorHost {
 
 /**
  * Mount the shared scene on a composer. The host supplies only what the scene
- * cannot know: the screen size, where toasts come from, and the composer itself.
+ * cannot know: where toasts come from, the composer, and the backend it runs
+ * on — the scene listens to that backend's resizes itself and reflows (the
+ * zones re-tile, the toast corner re-anchors, the modal reads the live screen),
+ * so no host can forget to wire it.
  */
 export async function mountSimulator(
   composer: Composer,
-  screen: ScreenSize,
+  backend: Backend,
   toasts: ToastStore,
 ): Promise<SimulatorHost> {
+  let screen = backend.size();
   const left = composer.surface({ size: { kind: 'rect', rect: leftRect(screen) } });
   const right = composer.surface({ size: { kind: 'rect', rect: rightRect(screen) } });
   // The toast corner is a side layer: an unclaimed `fit` region created after
@@ -350,15 +361,21 @@ export async function mountSimulator(
   const toast = composer.surface({
     size: { kind: 'fit', maxWidth: TOAST_MAX_WIDTH, maxHeight: 6 },
   });
-  toast.move({
-    left: Math.max(0, screen.width - TOAST_MAX_WIDTH - 2),
-    top: 1,
-    width: 0,
-    height: 0,
-  });
+  toast.move(toastRect(screen));
+
+  // Reflow: what the terminal resize handler runs. Known limitation — an
+  // overlay ignores `move()`, so a modal already open keeps its geometry
+  // until it is reopened.
+  const layout = (next: ScreenSize): void => {
+    screen = next;
+    left.move(leftRect(screen));
+    right.move(rightRect(screen));
+    toast.move(toastRect(screen));
+  };
+  const offResize = backend.onResize?.(() => layout(backend.size()));
 
   const roots: RenderHandle[] = [];
-  roots.push(await render(<LeftZone composer={composer} surface={left} screen={screen} />, left, { selection: false }));
+  roots.push(await render(<LeftZone composer={composer} surface={left} getScreen={() => screen} />, left, { selection: false }));
   roots.push(await render(<RightZone />, right, { selection: false }));
   roots.push(await render(<ToastCorner toasts={toasts} />, toast, { selection: false }));
 
@@ -370,6 +387,7 @@ export async function mountSimulator(
     roots,
     dispose(): void {
       for (const root of roots) root.unmount();
+      offResize?.();
       composer.dispose();
     },
   };
