@@ -59,6 +59,11 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
   prints the name/version map and writes nothing. Never publish both lines at
   one version — `@flowtty/compose` is unsuffixed in both.
 
+- **`TestBackend.resize()`.** A test stands in for the terminal being resized:
+  `size()` reports the new dimensions and then the `onResize` subscribers run,
+  so `useTerminalSize()` re-renders and a composing scene reflows as they would
+  under a real window resize. Resizing to the size it already has tells no one.
+
 ## 1.0.0-alpha.42 — 2026-11-27
 
 ### Added

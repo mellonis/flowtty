@@ -161,6 +161,11 @@ The selection API works against a `TestBackend` too: `handle.select(…)`,
 and `onCopy` fires with `source: 'api'`. See
 [Selecting from code](app.md#selecting-from-code).
 
+`backend.resize(cols, rows)` stands in for the terminal being resized: `size()`
+reports the new dimensions and then the app's `onResize` handlers run, so
+`useTerminalSize()` re-renders and a composed scene reflows just as they would
+under a real window resize. Resizing to the size it already has tells no one.
+
 `TestBackend` never answers the light-or-dark question by itself — a component
 sees `'unknown'`, as it would in a terminal that does not answer. Set the answer
 to test the other branches:

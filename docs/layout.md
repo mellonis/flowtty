@@ -186,7 +186,7 @@ function App() {
 }
 ```
 
-Returns the current terminal size; re-renders on `backend.onResize` (TTY) or initial-only (TestBackend / fixed-size). Useful for full-screen apps that own the terminal. For nested components, prefer `onLayout`.
+Returns the current terminal size; re-renders on `backend.onResize` (a TTY backend's window resize, the test backend's `resize()`), and is initial-only against a backend with fixed dimensions. Useful for full-screen apps that own the terminal. For nested components, prefer `onLayout`.
 
 ## zIndex
 

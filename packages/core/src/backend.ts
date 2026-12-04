@@ -33,7 +33,8 @@ export interface Backend {
   /**
    * Subscribe to terminal-resize events. Returns an unsubscribe function.
    * Handlers are called AFTER `size()` reflects the new dimensions.
-   * Backends with fixed dimensions (e.g. the test backend) omit this method.
+   * Backends with fixed dimensions omit this method; the test backend is
+   * resized on demand by `resize()`, standing in for a terminal being resized.
    */
   onResize?(handler: () => void): () => void;
   /**

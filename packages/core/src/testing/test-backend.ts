@@ -43,14 +43,32 @@ export class TestBackend implements Backend {
   private readonly subscribers = new Set<(key: Key) => unknown>();
   private scheme: TerminalColorScheme = UNKNOWN_COLOR_SCHEME;
   private readonly schemeSubscribers = new Set<(scheme: TerminalColorScheme) => void>();
+  private readonly resizeSubscribers = new Set<() => void>();
 
   constructor(
-    private readonly cols = 40,
-    private readonly rows = 10,
+    private cols = 40,
+    private rows = 10,
   ) {}
 
   size(): { width: number; height: number } {
     return { width: this.cols, height: this.rows };
+  }
+
+  /**
+   * Stand in for the terminal being resized: change what `size()` reports and
+   * tell the `onResize` subscribers afterwards, so a handler always reads the
+   * new dimensions. Resizing to the same size is not an event.
+   */
+  resize(cols: number, rows: number): void {
+    if (cols === this.cols && rows === this.rows) return;
+    this.cols = cols;
+    this.rows = rows;
+    for (const handler of [...this.resizeSubscribers]) handler();
+  }
+
+  onResize(handler: () => void): () => void {
+    this.resizeSubscribers.add(handler);
+    return () => { this.resizeSubscribers.delete(handler); };
   }
 
   draw(buffer: Buffer): void {

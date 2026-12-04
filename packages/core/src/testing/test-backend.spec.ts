@@ -167,3 +167,17 @@ test('press() reports whether a subscriber consumed the key: only a strict true 
   b.onKey(async () => {}); // a Promise is not `true`
   expect(b.press({ name: 'a' })).toBe(false);
 });
+
+test('resize() stands in for the terminal being resized: size() flips first, then onResize hears it', () => {
+  const b = new TestBackend(20, 5);
+  const heard: { width: number; height: number }[] = [];
+  const unsubscribe = b.onResize(() => heard.push(b.size()));
+  b.resize(30, 7); // the handler must see the NEW size, not the old one
+  expect(heard).toEqual([{ width: 30, height: 7 }]);
+  expect(b.size()).toEqual({ width: 30, height: 7 });
+  b.resize(30, 7); // no change, no event
+  expect(heard).toHaveLength(1);
+  unsubscribe();
+  b.resize(31, 7);
+  expect(heard).toHaveLength(1); // no new event after unsubscribe
+});
