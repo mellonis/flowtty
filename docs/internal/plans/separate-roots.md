@@ -117,7 +117,10 @@ through the `FocusGroup` it already has. An overlay that claims the keyboard con
 the order to its stack entry; when it closes, focus returns to where it was. The
 composer stitches; it does not invent a second focus mechanism. It exposes
 `focused: Surface | null` — the input target of the focused entry, so portaled content
-names the tree that owns it; `null` when there is no surface to focus.
+names the tree that owns it; `null` when there is no surface to focus. A tree learns
+that the keyboard left it through the surface's optional `isFocused()` /
+`onFocusChange()` seam, so its focus styling — the caret included — follows the
+composer with nothing to wire at the app level; see `compose-surface-focus.md`.
 
 **`DialogHost` migration is a follow-up, not this milestone.** `<DialogHost>` keeps its
 today implementation untouched (the single-root path stays literally unchanged); what

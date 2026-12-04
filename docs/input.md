@@ -462,7 +462,7 @@ here; everything else is "varies":
 
 ## Focus + Button
 
-Components inside a `<FocusGroup>` can call `useFocus()` to know if they're the active focusable. Tab cycles forward, Shift-Tab backward. First registered = auto-focused.
+Components inside a `<FocusGroup>` can call `useFocus()` to know if they're the active focusable. Tab cycles forward, Shift-Tab backward. First registered = auto-focused. Inside a composing surface, focus also needs the surface: a tree whose surface lost the composer's keyboard counts as unfocused, caret and all — see [Composing](composing.md#focus).
 
 `<DialogHost>` wraps each stack entry in an implicit `FocusGroup`, so Tab is scoped to the top dialog by default — no setup needed. Host content also gets its own implicit group.
 

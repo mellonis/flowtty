@@ -78,7 +78,7 @@ describe('focus ring', () => {
       // At the last field the group leaves Tab unconsumed; the ring rotates
       // `focused` to the next entry, and typing lands in the neighbour's field.
       expect(outer.press({ name: 'tab' })).toBe(true);
-      await flush();
+      await flushAsync(outer);
       expect(composer.focused).toBe(right);
 
       expect(outer.press({ name: 'x' })).toBe(true);
@@ -89,7 +89,7 @@ describe('focus ring', () => {
       // Shift-Tab at the neighbour's first field walks the ring backwards.
       // The left tree's group remembers where the ring left it (its last field).
       expect(outer.press({ name: 'tab', shift: true })).toBe(true);
-      await flush();
+      await flushAsync(outer);
       expect(composer.focused).toBe(left);
       expect(outer.press({ name: 'b' })).toBe(true);
       await flush();
@@ -173,7 +173,7 @@ describe('focus ring', () => {
       await flush();
       expect(composer.focused).toBe(mid);
       outer.press({ name: 'tab' });
-      await flush();
+      await flushAsync(outer);
       expect(composer.focused).toBe(right);
       outer.press({ name: 'm' });
       await flush();
@@ -186,6 +186,7 @@ describe('focus ring', () => {
       modalRoot = await render(createElement(OneField, { log: modalLog }), modal);
       await flushAsync(outer);
       composer.focus(modal);
+      await flushAsync(outer);
       expect(composer.focused).toBe(modal);
 
       outer.press({ name: 'tab' });
@@ -208,7 +209,7 @@ describe('focus ring', () => {
       await flushAsync(outer);
       expect(composer.focused).toBe(mid);
       outer.press({ name: 'tab' });
-      await flush();
+      await flushAsync(outer);
       expect(composer.focused).toBe(right);
       outer.press({ name: 'r' });
       await flush();
@@ -339,6 +340,7 @@ describe('focus ring', () => {
       await flushAsync(outer);
       expect(composer.focused).toBe(left);
       composer.focus(modal);
+      await flushAsync(outer);
       expect(composer.focused).toBe(modal);
 
       outer.press({ name: 'tab' });
@@ -455,7 +457,7 @@ describe('focus ring', () => {
 
       // Tab is the ring's: it enters at the remaining live region.
       expect(outer.press({ name: 'tab' })).toBe(true);
-      await flush();
+      await flushAsync(outer);
       expect(composer.focused).toBe(first);
       outer.press({ name: 'a' });
       await flush();

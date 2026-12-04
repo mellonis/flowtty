@@ -253,6 +253,21 @@ composer.focus(rightSurface);  // give the keyboard to this surface
 - Focus follows removal: a closed overlay hands focus back to its opener; a
   root going away leaves the nearest live entry.
 
+The trees know where the keyboard is. A surface reports its focus through the
+same optional backend seam as `attachRenderer`: inside the tree `useFocus()` —
+and so every component's focused look, the caret included — counts only while
+its surface holds the keys, and `useSurfaceFocus()` gives the chrome around them
+the same answer. Crossing the split or closing a modal therefore blurs the
+fields of the tree that lost the keyboard, with nothing to wire at the app
+level:
+
+```tsx
+const focused = useSurfaceFocus(); // the chrome's answer, no plumbing
+<Box backgroundColor={focused ? 'blue' : undefined}>…</Box>
+```
+
+The simulator's zone titles are that band.
+
 ## Selection and copy
 
 The composed screen stays one text surface. The composer collects each root's

@@ -20,6 +20,8 @@ interface Backend {
   onKey?(handler: (key: Key) => unknown): () => void;  // returns an unsubscribe; true from the handler = consumed
   onResize?(handler: () => void): () => void;        // call it when size() would change
   attachRenderer?(): () => void;                     // a render root attached; the return releases it
+  isFocused?(): boolean;                             // does the keyboard reach this tree right now?
+  onFocusChange?(handler: () => void): () => void;   // call it after that answer flips
   captureScopes?(captured: CapturedScopes): void;     // after each paint — the selection geometry
   dispose?(): void;                                  // undo whatever the constructor did
   printStatic?(lines: string[]): void;               // permanent lines above a live region
@@ -67,6 +69,14 @@ Only `size` and `draw` are required; everything else is feature-detected.
   portaled overlay with no render root of its own still belongs to the tree
   that opened it. Every ordinary backend omits it, so the single-root path
   never sees the call.
+- **`isFocused` / `onFocusChange`** let a composing layer tell a tree that the
+  keyboard left it. The surface reports where its one routing authority would
+  deliver a key right now — the active claim's surface while a claim is up,
+  else the focused entry's — and calls the handlers when that flips, the
+  surface that lost the keyboard first. The tree mirrors the answer into
+  `useFocus()` (a component is focused only when its surface is) and into
+  `useSurfaceFocus()` for the chrome around it. Ordinary backends omit both
+  together and never see a call; single-root behaviour is unchanged.
 - **`captureScopes`** is called after each paint — after `draw`, never inside
   it — with the selection geometry this tree painted, in frame coordinates: a
   `CapturedScopes` object from `@flowtty/core` (`{ scopes, unselectable }`)
@@ -196,5 +206,6 @@ that records frames, throttles repaints, or mirrors the screen somewhere else.
 When wrapping, forward the optional members only if the inner backend has them
 (`onResize`, `printStatic`, `bell`, `notify`), and copy the `fullScreen` /
 `hyperlinks` flags — components feature-detect all of these. Forward
-`attachRenderer` and `captureScopes` too when the wrapper is transparent: a
-composing layer above it must still see the real attach and the painted scopes.
+`attachRenderer`, `isFocused` / `onFocusChange` and `captureScopes` too when the
+wrapper is transparent: a composing layer above it must still see the real
+attach, the focus answer and the painted scopes.
