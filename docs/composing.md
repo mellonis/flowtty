@@ -42,6 +42,13 @@ npm install @flowtty/compose
 The framework never learns the words *modal*, *toast* or *dropdown*. They are
 recipes built from these pieces, and their behaviour belongs to the app.
 
+**A surface is painted by one painter: either its own root or a portal, not
+both.** A surface that hosts a `render()` root and is also a `<Portal>` target
+shows whichever wrote last — one whole frame replaces the other, they do not
+layer — and pointer events for those cells resolve against the wrong tree. Pick
+one per surface: a region with its own root takes its input itself; an overlay
+filled by a portal has no render root of its own.
+
 ## A first composition
 
 ```tsx

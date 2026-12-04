@@ -7,6 +7,12 @@ import type { Container } from './host.js';
  * (`@flowtty/compose`'s Surface satisfies this), so the React adapter types its
  * `target` prop here and never imports the composer.
  *
+ * A surface is painted by one painter: either its own render root or a portal,
+ * not both. A target that also hosts its own root shows whichever frame was
+ * written last — the portal replaces the root's content instead of layering
+ * over it — and pointer events for its cells resolve against the wrong tree.
+ * Pick one per surface; see `docs/composing.md` (regions and the portal rule).
+ *
  * The three methods are deliberately the smallest possible seam — the shape a
  * second render surface already has: a size to lay out against, a draw to
  * receive the painted frame, and (for pointer mapping) where its (0, 0) sits

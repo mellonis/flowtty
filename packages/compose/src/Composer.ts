@@ -1011,6 +1011,9 @@ class ComposerSurface implements Surface {
 
   draw(buffer: Buffer): void {
     if (!this.alive) return;
+    // One painter per surface: this frame is this region's own root. A surface
+    // also used as a `<Portal>` target would be overwritten by the portal —
+    // see docs/composing.md (regions and the portal rule).
     this.buffer = buffer;
     if (this.kind === 'fit') this.observeFit(buffer);
     this.composer.scheduleCompose();
