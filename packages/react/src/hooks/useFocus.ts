@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { Rect } from '@flowtty/core/host';
 import { FocusContext, FocusedIdContext, noFocusGroup } from '../context/focusContext.js';
+import { SurfaceFocusContext } from '../context/surfaceFocusContext.js';
 import { ScrollRevealContext } from '../context/scrollContext.js';
 
 export interface UseFocusResult {
@@ -19,11 +20,14 @@ export interface UseFocusResult {
 }
 
 /** Register the calling component as focusable in the enclosing FocusGroup.
- *  Outside a FocusGroup, isFocused is always true (backward-compat). */
+ *  Outside a FocusGroup, isFocused is always true (backward-compat). Inside a
+ *  composing surface it also needs the surface: a tree whose surface lost the
+ *  composer's keyboard is not focused, whatever its group thinks. */
 export function useFocus(): UseFocusResult {
   // Stable api — only changes when the FocusGroup itself mounts/unmounts, not
   // when focus moves. This keeps the registration effect stable.
   const group = useContext(FocusContext);
+  const surfaceFocused = useContext(SurfaceFocusContext);
   const id = useId();
 
   useEffect(() => {
@@ -37,7 +41,7 @@ export function useFocus(): UseFocusResult {
   // as we re-render (which this subscription ensures).
   useContext(FocusedIdContext); // subscribed for re-render only (value unused intentionally)
   const focus = useCallback(() => group.focus(id), [group, id]);
-  const isFocused = group.isFocused(id);
+  const isFocused = surfaceFocused && group.isFocused(id);
 
   // Keeping the focused component in view: when the user moves focus onto
   // it, and while it has focus if it grows. Not when the group placed the

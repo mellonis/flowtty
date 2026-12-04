@@ -9,6 +9,7 @@ import { AbortContext } from '../context/abortContext.js';
 import { AppContext, type AppApi } from '../context/appContext.js';
 import { TerminalSizeProvider } from '../hooks/useTerminalSize.js';
 import { ColorSchemeProvider } from '../hooks/useColorScheme.js';
+import { SurfaceFocusProvider, type FocusableBackend } from './surfaceFocus.js';
 import { ErrorBoundary, type ErrorSource } from '../components/ErrorBoundary.js';
 
 // One backend key listener per render tree; useInput subscribers are managed
@@ -485,6 +486,13 @@ export async function render(
         return consumed;
       };
 
+  // A composing surface reports its keyboard focus; mirror it into the tree so
+  // a component's focused look follows the composer. An ordinary backend's
+  // tree is untouched: no provider, the context keeps its default `true`.
+  const withSurfaceFocus = backend.isFocused !== undefined && backend.onFocusChange !== undefined
+    ? createElement(SurfaceFocusProvider, { backend: backend as FocusableBackend }, element)
+    : element;
+
   const innerTree = backend.onKey
     ? createElement(
         InputContext.Provider,
@@ -496,9 +504,9 @@ export async function render(
             selection === null ? undefined : () => { flushOverlay(); deliverCopy(); },
           ),
         },
-        element,
+        withSurfaceFocus,
       )
-    : element;
+    : withSurfaceFocus;
 
   const boundedTree = createElement(ErrorBoundary, {
     onError: ({ error, source }) => handleError(error, source),

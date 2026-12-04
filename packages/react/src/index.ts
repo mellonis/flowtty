@@ -8,6 +8,7 @@ export { useHover } from './hooks/useHover.js';
 export type { AppApi } from './context/appContext.js';
 export type { ErrorSource } from './components/ErrorBoundary.js';
 export { useTerminalSize, type TerminalSize } from './hooks/useTerminalSize.js';
+export { useSurfaceFocus } from './hooks/useSurfaceFocus.js';
 export { useColorScheme } from './hooks/useColorScheme.js';
 export { Box } from './components/base/Box.js';
 export { Text } from './components/base/Text.js';
