@@ -18,6 +18,7 @@ import {
   TextInput,
   render,
   useInput,
+  useSurfaceFocus,
   type Key,
   type RenderHandle,
   type SelectItem,
@@ -142,6 +143,7 @@ interface LeftZoneProps {
 export function LeftZone({ composer, surface, getScreen }: LeftZoneProps): ReactNode {
   const [cursor, setCursor] = useState(0);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]!.value);
+  const surfaceFocused = useSurfaceFocus();
   const [lastAction, setLastAction] = useState('(nothing sent yet)');
   const [modal, setModal] = useState<OverlayHandle | null>(null);
   const [draft, setDraft] = useState('');
@@ -191,9 +193,9 @@ export function LeftZone({ composer, surface, getScreen }: LeftZoneProps): React
 
   return (
     <Box flexDirection="column" width="100%" height="100%">
-      <Box flexDirection="row">
-        <Text bold>BOARD</Text>
-        <Text dim>{` · ${selected.label}`}</Text>
+      <Box flexDirection="row" backgroundColor={surfaceFocused ? 'blue' : undefined}>
+        <Text bold color={surfaceFocused ? 'white' : undefined}>BOARD</Text>
+        <Text dim color={surfaceFocused ? 'white' : undefined}>{` · ${selected.label}`}</Text>
       </Box>
       {/* The Select's popup is a floating dialog of this root's own host. */}
       <DialogHost>
@@ -277,7 +279,6 @@ function ComposeModal({ selected, value, onChange, onSubmit, onClose }: ComposeM
           value={value}
           onChange={onChange}
           onSubmit={onSubmit}
-          isFocused
           width="100%"
         />
       </FocusGroup>
@@ -294,11 +295,12 @@ function ComposeModal({ selected, value, onChange, onSubmit, onClose }: ComposeM
  */
 export function RightZone(): ReactNode {
   const [draft, setDraft] = useState('');
+  const surfaceFocused = useSurfaceFocus();
   return (
     <Box flexDirection="column" width="100%" height="100%">
-      <Box flexDirection="row">
-        <Text bold>CHAT</Text>
-        <Text dim> · right root</Text>
+      <Box flexDirection="row" backgroundColor={surfaceFocused ? 'blue' : undefined}>
+        <Text bold color={surfaceFocused ? 'white' : undefined}>CHAT</Text>
+        <Text dim color={surfaceFocused ? 'white' : undefined}> · right root</Text>
       </Box>
       <ScrollBox flexGrow={1} flexShrink={1}>
         {CHAT_MESSAGES.map((message, index) => (

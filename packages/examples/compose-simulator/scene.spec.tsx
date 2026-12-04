@@ -87,10 +87,10 @@ test('the worked case composes: two zones, a toast corner, a modal with scrim', 
     // to the composer's ring.
     expect(h.composer.focused).toBe(h.sim.left);
     h.outer.press({ name: 'tab' });
-    await flush();
+    await flushAsync(h.outer);
     expect(h.composer.focused).toBe(h.sim.right);
     h.outer.press({ name: 'tab', shift: true });
-    await flush();
+    await flushAsync(h.outer);
     expect(h.composer.focused).toBe(h.sim.left);
 
     const before = h.outer.lastBuffer!;
@@ -151,7 +151,7 @@ test("the modal's backdrop click closes it and un-inerts the zones", async () =>
 
     // With the claim gone, the split is live again: Tab crosses, typing lands.
     h.outer.press({ name: 'tab' });
-    await flush();
+    await flushAsync(h.outer);
     expect(h.composer.focused).toBe(h.sim.right);
     h.outer.press({ name: 'h' });
     h.outer.press({ name: 'i' });
@@ -243,6 +243,7 @@ test("the break-glass chord releases the modal's claim without exiting", async (
 
     // The zones hear keys again; the right field takes them.
     h.composer.focus(h.sim.right);
+    await flushAsync(h.outer);
     h.outer.type('ok');
     await flush();
     expect(regionText(h.outer.lastBuffer, RIGHT)).toContain('draft: "ok"');
@@ -294,6 +295,37 @@ test('the modal centers on the screen as it is when it opens, not as it was at m
 
     // ...and the scrim covers the new screen's corner.
     expect(h.outer.lastBuffer!.get(0, 0).style.dim).toBe(true);
+  } finally {
+    h.sim.dispose();
+  }
+});
+
+// Any inverse cell in a region: the field's caret is the only one the zones
+// draw (the board's selected row is in the other region).
+function regionHasInverse(buffer: Buffer, rect: typeof LEFT): boolean {
+  for (let y = rect.top; y < rect.top + rect.height; y++) {
+    for (let x = rect.left; x < rect.left + rect.width; x++) {
+      if (buffer.get(x, y).style.inverse === true) return true;
+    }
+  }
+  return false;
+}
+
+test('the keyboard focus moves the title band and the caret with Tab', async () => {
+  const h = await mount();
+  try {
+    // The left region holds the keyboard at mount: its title carries the band,
+    // the right field draws no caret yet.
+    expect(h.outer.lastBuffer!.get(0, 0).style.bg).toBe('blue');
+    expect(h.outer.lastBuffer!.get(RIGHT.left, 0).style.bg).toBeUndefined();
+    expect(regionHasInverse(h.outer.lastBuffer!, RIGHT)).toBe(false);
+
+    h.outer.press({ name: 'tab' });
+    await flushAsync(h.outer);
+
+    expect(h.outer.lastBuffer!.get(0, 0).style.bg).toBeUndefined();
+    expect(h.outer.lastBuffer!.get(RIGHT.left, 0).style.bg).toBe('blue');
+    expect(regionHasInverse(h.outer.lastBuffer!, RIGHT)).toBe(true);
   } finally {
     h.sim.dispose();
   }
