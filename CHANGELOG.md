@@ -1,8 +1,9 @@
 # Changelog
 
-All notable changes to the `@flowtty/*` packages. The four packages
+All notable changes to the `@flowtty/*` packages. The five packages
 (`@flowtty/core`, `@flowtty/react`, `@flowtty/tty-backend`,
-`@flowtty/inline-tty-backend`) share one version and are released together.
+`@flowtty/inline-tty-backend`, `@flowtty/compose`) share one version and are
+released together.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.

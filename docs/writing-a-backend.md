@@ -19,6 +19,8 @@ interface Backend {
 
   onKey?(handler: (key: Key) => unknown): () => void;  // returns an unsubscribe; true from the handler = consumed
   onResize?(handler: () => void): () => void;        // call it when size() would change
+  attachRenderer?(): () => void;                     // a render root attached; the return releases it
+  captureScopes?(captured: CapturedScopes): void;     // after each paint — the selection geometry
   dispose?(): void;                                  // undo whatever the constructor did
   printStatic?(lines: string[]): void;               // permanent lines above a live region
   bell?(): void;                                     // BEL — the portable "over here"
@@ -57,6 +59,23 @@ Only `size` and `draw` are required; everything else is feature-detected.
   the subscribers first and apply any default of yours — the TTY backends exit
   on Ctrl+C / Ctrl+D and suspend on Ctrl+Z — only when none did; see
   [Keys and useInput](input.md#keys-and-useinput).
+- **`attachRenderer`** is an ownership signal, not a subscription: the adapter
+  calls it when a render root starts drawing into the backend, and calls the
+  returned function when that root stops. Only exactly a real render attach
+  counts — `onResize` and the other public subscriptions do not. A composing
+  layer uses it to decide whose tree owns content painted into a surface: a
+  portaled overlay with no render root of its own still belongs to the tree
+  that opened it. Every ordinary backend omits it, so the single-root path
+  never sees the call.
+- **`captureScopes`** is called after each paint — after `draw`, never inside
+  it — with the selection geometry this tree painted, in frame coordinates: a
+  `CapturedScopes` object from `@flowtty/core` (`{ scopes, unselectable }`)
+  holding the `selectionScope` boxes a drag starting inside them may not leave
+  (each with the opted-out cells painted over it) and every `selectable={false}`
+  rect on the frame. A composing layer collects them per surface and runs one
+  selection over the composed screen, which is how a scope in one region confines
+  a drag that crosses into another. Single-root backends never see the call;
+  selection stays in the adapter.
 - **`dispose`** is where a terminal is put back the way it was found. `render()`
   calls it on unmount, on an unhandled error, and on `SIGTERM` / `SIGHUP` /
   `SIGINT`. Make it idempotent.
@@ -176,4 +195,6 @@ that records frames, throttles repaints, or mirrors the screen somewhere else.
 
 When wrapping, forward the optional members only if the inner backend has them
 (`onResize`, `printStatic`, `bell`, `notify`), and copy the `fullScreen` /
-`hyperlinks` flags — components feature-detect all of these.
+`hyperlinks` flags — components feature-detect all of these. Forward
+`attachRenderer` and `captureScopes` too when the wrapper is transparent: a
+composing layer above it must still see the real attach and the painted scopes.

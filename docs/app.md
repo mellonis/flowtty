@@ -515,10 +515,12 @@ const app = await render(<App />, backend, {
 
 A high `commits` count per frame says the keys are arriving faster than a
 render drains them; a high `applied` says the tree changes a lot per frame; a
-high `drawMs` says the terminal side is the cost. The counts are process-wide:
-two render roots in one process see each other's boxes. Without `onFrame` the
-clock is never read and a frame costs nothing extra. An `onFrame` that throws
-goes through `onError` as `'callback'`, like `onCopy`.
+high `drawMs` says the terminal side is the cost. The counts are process-wide
+this milestone: two render roots in one process see each other's boxes, whether
+they are separate `render()` calls or regions of a composer (see
+[Composing](composing.md)). Per-region counters are not there yet. Without
+`onFrame` the clock is never read and a frame costs nothing extra. An `onFrame`
+that throws goes through `onError` as `'callback'`, like `onCopy`.
 
 ## Ticker (animation clock)
 

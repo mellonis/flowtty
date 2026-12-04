@@ -55,6 +55,7 @@ terminal is back to normal — so the last line prints on the ordinary screen.
 | **Layout** | flexbox via Yoga, borders with titles, padding / margin / gap, wrap, absolute positioning, `zIndex`, `overflow`, scroll viewports, a dimming backdrop — [docs/layout.md](docs/layout.md) |
 | **Components** | `ScrollBox`, `ScrollList`, `TextInput`, `TextArea`, `Select` (a dropdown), `ListSelect`, `ListMultiSelect`, `Checkbox`, `Table`, `Markdown` (GFM tables, nested lists, highlighted code), `Spinner`, `Shimmer`, `ProgressBar`, `TaskList`, `Link`, `Static` — [docs/components.md](docs/components.md) |
 | **Input, focus, forms** | keys with modifiers (the kitty keyboard protocol where the terminal has it), bracketed paste as one event, the mouse wheel and buttons, `onClick` / `onHoverChange` / `useHover`, drag-to-select with per-pane scopes, `FocusGroup` + `Button`, `Form` with validation (Zod-friendly) — [docs/input.md](docs/input.md) |
+| **Composing** | several render roots on one screen — regions with their own layout and commits, one overlay stack with claims, portals, one focus ring, one selection, a scrim — [docs/composing.md](docs/composing.md) |
 | **Copying out** | copy-on-select over the drawn frame, soft-wrapped paragraphs pasted as one line, `useApp().copy()`, OSC 52 with an `onCopy` fallback signal — [docs/input.md](docs/input.md#selection) |
 | **The app around them** | `render` / `waitUntilExit` / `useApp().exit`, `renderToString` for one-shot output, error handling, a root abort signal, a ticker for animation, `DialogHost` with stacked dialogs, `useApp().bell()` / `.notify()` for attention from another window, `useColorScheme()` to follow the terminal's light or dark scheme, `onFrame` for what every frame cost — [docs/app.md](docs/app.md) |
 | **Testing** | `TestBackend`: frames as strings, cells with styles, `press` / `paste` / `wheel` / `mouse`, a settable color scheme, recorded bells, notifications and clipboard writes; scripts that drive a whole app — [docs/testing.md](docs/testing.md) |
@@ -65,7 +66,8 @@ Packages: [`@flowtty/react`](packages/react) (components, hooks, `render`),
 [`@flowtty/core`](packages/core) (buffer, layout, paint, reducers, `TestBackend`),
 [`@flowtty/tty-backend`](packages/tty-backend) (alt screen, keys, mouse),
 [`@flowtty/inline-tty-backend`](packages/inline-tty-backend) (a live region with
-an append-only log above it).
+an append-only log above it), [`@flowtty/compose`](packages/compose) (several
+render roots on one screen, each in its own region).
 
 ## Showcase
 

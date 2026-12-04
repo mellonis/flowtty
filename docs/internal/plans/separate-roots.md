@@ -84,9 +84,10 @@ buffers into their regions and owns the terminal. This is a composing layer over
   One boundary rule closes the axis: **a pointer event on territory that is not any
   region of the top claim — the scrim, or anything below a claim — goes to the claiming
   entry as a backdrop event** (its claim plane spans the screen; the app decides whether
-  a backdrop click dismisses), and nothing reaches what is below. A wheel over inert
-  territory not belonging to the claim is dropped: modality means everything below is
-  deaf, wheels included.
+  a backdrop click dismisses), and nothing reaches what is below. Outside a claim, a
+  pointer outside every region is dropped; entries ABOVE a claim keep normal region
+  delivery — a claim reaches downward only. A wheel over inert territory not belonging
+  to the claim is dropped: modality means everything below is deaf, wheels included.
 - **Inert, not mute — enforced by delivery.** A claim makes everything below it deaf,
   and the composer enforces that at its own input routing: regions below the claim
   simply receive no keys, no pointer events, no hover. No tree is reached into and no
@@ -114,7 +115,9 @@ whole composed screen, stitched from the trees (region order, then the order ins
 each tree), skipping `inert` subtrees and hidden content, each tree contributing
 through the `FocusGroup` it already has. An overlay that claims the keyboard confines
 the order to its stack entry; when it closes, focus returns to where it was. The
-composer stitches; it does not invent a second focus mechanism.
+composer stitches; it does not invent a second focus mechanism. It exposes
+`focused: Surface | null` — the input target of the focused entry, so portaled content
+names the tree that owns it; `null` when there is no surface to focus.
 
 **`DialogHost` migration is a follow-up, not this milestone.** `<DialogHost>` keeps its
 today implementation untouched (the single-root path stays literally unchanged); what
@@ -132,9 +135,14 @@ the region beneath it. Wheel coalescing (a chunk of reports → one key with `co
 happens per region.
 
 **Selection and copy — `selectionScope`, lifted across buffers.** A drag that starts
-inside a scope is confined to it. A drag that starts outside every scope copies the
-composed screen as one text, in visual line order, overlaid regions included: what is
-painted is what is copied. The existing precedence rule holds across buffers ("a region
+inside a scope is confined to it. A drag that starts outside every scope **and outside
+a claim** copies the composed screen as one text, in visual line order, overlaid
+regions included: what is painted is what is copied. A claim's floor holds on this axis
+too: a press on its backdrop territory is the claim's event, never the start of a
+screen selection of what it covers. Each tree reports its geometry after paint through
+`Backend.captureScopes`, whose payload is `CapturedScopes { scopes, unselectable }` —
+`scopes` binds a drag, `unselectable` is what a later surface's opted-out cells remove
+from a scope beneath it. The existing precedence rule holds across buffers ("a region
 painted before the scope is behind it": a dialog over a pane covers the pane for both
 paint and copy).
 
@@ -146,9 +154,10 @@ only when none does does the backend default fire — Ctrl+C / Ctrl+D exit, Ctrl
 can neither steal the key nor protect the terminal. Suspend is local in its claim and
 global in its effect (one terminal; `suspendKey?: false` stays the app's knob). The one
 hole is a third-party surface consuming everything (`consume: '*'`) and trapping the
-terminal: a chord pressed twice in quick succession **releases the keyboard claim** —
-everything below stops being inert — and the next Ctrl+C exits normally. It is a
-backend option beside `suspendKey`, on by default in composed mode.
+terminal: a **chord** — a Ctrl- or Meta-modified key, never a typed character — pressed
+twice in quick succession **releases the keyboard claim** — everything below stops
+being inert — and the next Ctrl+C exits normally. It is a composer option beside the
+backend's `suspendKey`, on by default in composed mode.
 
 **Sizing.** A region is `rect` (composer-assigned) or `fit` (content-sized under
 composer caps: max width/height). Zones are `rect`; toasts and popups are `fit`.
@@ -259,27 +268,28 @@ If the set is additive, delivery is `@flowtty/compose`. If it is not, delivery i
 the decision records which touchpoint forced the fallback. Either way the design above
 is unchanged. The spike is throwaway: it answers this and is discarded.
 
-**Spike verdict (throwaway probe, recorded 2026-12-04): all five touchpoints are additive.**
-**Portals** — a second `Container` lays out and paints untouched (`computeLayout` / `paint` /
-`hitTest` are container-generic) and React's portal protocol lands a subtree in it with no
-host-config change; what remains is new exports plus one optional hook: surfacing
-`createPortal`, and an optional input/flush seam so portal clicks keep the `flushSync`
-ordering (a composer-owned `MouseController` already dispatches `onClick` today).
-**Selection across buffers** — new compose-side code over the already-exported pure parts
-(`selectionText`, `unselectableProbe`, `applySelection`) reading the composer's merged
-buffer; `SelectionController` stays exactly as it is per root. **The focus stitch** — an
-optional registry hook on `FocusGroup` whose absence keeps today's wrap-and-consume
-verbatim (which is also the evidence: Tab can never escape a tree on its own — only the
-`ids.length < 2` bail lets it fall through). **`hitTest` across buffers** — composes
-per-buffer walks under the composer's layer order and region-origin mapping; the
-paint/hit mirror relocates to the composer's own composition walk and holds there.
-**Per-root apply counters** — the tightest of the five: `takeApplyCounts` is process-wide
-(`host.ts`), so attribution needs one NEW export (a non-resetting peek of the counters)
-plus adapter-internal wrapping of each `createInstance` / `applyProps` call — no signature
-change, no single-root behaviour change. Nothing is non-additive, so **delivery is
-`@flowtty/compose`** on the normal alpha line — not the `*-compose` fallback; no forcing
-touchpoint (the tightest, named for their risk: the per-root apply counters, the only
-seam needing new code in `core`'s commit path, and the portal input hook in `react`).
+**Spike verdict (recorded 2026-12-04): all five touchpoints are additive.**
+**Portals** — a second `Container` lays out and paints untouched (`computeLayout` /
+`paint` / `hitTest` are container-generic), and React's portal protocol lands a subtree
+in it with no host-config change: `appendChildToContainer` /
+`insertInContainerBefore` / `removeChildFromContainer` already take any `Container`.
+What remains is new exports plus optional hooks: `createPortal`, the `attachRenderer`
+ownership seam (the attached root owns a surface's content and hears its input; without
+one a portaled overlay follows its opener), and the flush ordering for portal clicks.
+**Selection across buffers** — compose-side code over the already-exported pure parts
+(`selectionText`, `unselectableProbe`, `applySelection`) reading the merged buffer;
+`SelectionController` is unchanged per root. **The focus stitch** — an optional
+`FocusGroup` registry hook plus `loopFocus={false}` at a tree's edge; without them
+today's wrap-and-consume stays verbatim. **`hitTest` across buffers** — per-buffer walks
+under the composer's layer order and region-origin mapping; the paint/hit mirror
+relocates to that walk. **Per-root apply counters** — the tightest: `takeApplyCounts`
+is process-wide (`host.ts`), so attribution would be either a new non-resetting peek
+export beside it or adapter-internal wrapping of `createInstance` / `applyProps`, with
+no signature change; this milestone leaves the counters process-wide (`docs/app.md`).
+Nothing is non-additive, so **delivery is `@flowtty/compose`** on the normal alpha line —
+not the `*-compose` fallback; no forcing touchpoint (the tightest, named for their
+risk: the apply counters, the only seam needing new code in `core`'s commit path, and
+the portal input hook in `react`).
 
 ## Left to the builder
 
