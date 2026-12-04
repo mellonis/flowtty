@@ -69,7 +69,7 @@ test('the worked case composes: two zones, a toast corner, a modal with scrim', 
     expect(left).toContain('10 rows');
     expect(right).toContain('CHAT');
     expect(right).toContain('welcome to the chat');
-    expect(right).toContain('Ctrl+C ×2');
+    expect(right).toContain('Ctrl+C quits');
 
     // Toast pushes land in their own root, above the right zone's corner.
     h.toasts.push('toast: board synced');

@@ -283,7 +283,7 @@ function ComposeModal({ selected, value, onChange, onSubmit, onClose }: ComposeM
       </FocusGroup>
       <Text dim>enter sends · esc closes</Text>
       <Text dim>click outside dismisses</Text>
-      <Text dim>Ctrl+C twice releases the claim</Text>
+      <Text dim>Ctrl+C ×2 releases the claim · ×3 quits</Text>
     </Box>
   );
 }
@@ -309,7 +309,7 @@ export function RightZone(): ReactNode {
         <TextInput value={draft} onChange={setDraft} width="100%" />
       </FocusGroup>
       <Text dim>{`draft: ${draft === '' ? '(empty)' : `"${draft}"`}`}</Text>
-      <Text dim>Ctrl+C ×2 breaks the claim · Tab moves zones</Text>
+      <Text dim>Ctrl+C quits · Tab moves zones</Text>
     </Box>
   );
 }
