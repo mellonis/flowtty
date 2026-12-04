@@ -64,6 +64,15 @@ export interface Surface extends Backend {
   onColorScheme(handler: (scheme: TerminalColorScheme) => void): () => void;
   /** The outer backend's OSC 8 capability; false when it has none. */
   readonly hyperlinks: boolean;
+  /**
+   * Whether a key would reach this surface's tree right now — the active
+   * claim's surface while a claim is up, else the focused entry's. The same
+   * answer keyboard delivery uses, so it cannot drift from routing.
+   */
+  isFocused(): boolean;
+  /** Called after `isFocused()` flips; the surface that lost the keyboard
+   *  hears first, then the one that gained it. */
+  onFocusChange(handler: () => void): () => void;
 }
 
 /** What `Composer.overlay()` is given. */
@@ -186,6 +195,8 @@ class ComposerImpl implements Composer {
    * ring walks the same `entries` list everything else reads.
    */
   private focusedEntry: Entry | null = null;
+  /** The last surface the focus notification told about; null before the first. */
+  private lastKeyboardTarget: ComposerSurface | null = null;
   private disposed = false;
   private compositionQueued = false;
   private unsubResize: (() => void) | undefined;
@@ -245,7 +256,7 @@ class ComposerImpl implements Composer {
     // Base regions form one band at the bottom: a newer base region joins at
     // the band's top, so it still paints over earlier base regions.
     this.entries.splice(this.baseBandEnd(), 0, entry);
-    if (this.focusedEntry === null) this.focusedEntry = entry;
+    if (this.focusedEntry === null) this.setFocusedEntry(entry);
     return surface;
   }
 
@@ -282,11 +293,44 @@ class ComposerImpl implements Composer {
     });
     // A new claim is a new chord context; never pair a press from before it.
     this.lastConsumedChord = null;
+    // A claimed overlay owns the keyboard the moment it exists, though the
+    // focused entry has not moved (see Composer.overlay).
+    this.updateKeyboardFocus();
     return surface;
   }
 
   get focused(): Surface | null {
     return this.focusedEntry?.inputTarget ?? null;
+  }
+
+  /**
+   * Internal: the surface a key would be delivered to right now — the active
+   * claim's input target while a claim is up, else the focused entry's. The
+   * focus signal and keyboard delivery read this one answer, so what a surface
+   * reports can never drift from where the composer sends keys.
+   */
+  keyboardTarget(): ComposerSurface | null {
+    const claimIndex = this.activeClaimIndex();
+    if (claimIndex !== -1) return this.entries[claimIndex]!.inputTarget;
+    return this.focusedEntry?.inputTarget ?? null;
+  }
+
+  /** Internal: the keyboard target changed; the surface that lost it hears
+   *  first, then the one that gained it. A no-change move fires nothing. */
+  private updateKeyboardFocus(): void {
+    const next = this.keyboardTarget();
+    if (next === this.lastKeyboardTarget) return;
+    const previous = this.lastKeyboardTarget;
+    this.lastKeyboardTarget = next;
+    previous?.notifyFocusChange();
+    next?.notifyFocusChange();
+  }
+
+  /** Internal: the focused entry moved. The keyboard target only changes when
+   *  the input target behind it does (a portaled overlay shares its opener's). */
+  private setFocusedEntry(entry: Entry | null): void {
+    this.focusedEntry = entry;
+    this.updateKeyboardFocus();
   }
 
   focus(surface: Surface): void {
@@ -298,7 +342,7 @@ class ComposerImpl implements Composer {
     // Store the entry, resolve the surface on read: an entry whose content is
     // portaled into its opener's tree focuses that tree, never a surface no
     // input can reach.
-    this.focusedEntry = entry;
+    this.setFocusedEntry(entry);
   }
 
   dispose(): void {
@@ -316,6 +360,9 @@ class ComposerImpl implements Composer {
     for (const entry of [...this.entries]) entry.surface.dispose();
     this.entries.length = 0;
     this.focusedEntry = null;
+    // Every surface is going quiet in the same breath: a focus notification
+    // would tell roots that are being torn down, so there is none.
+    this.lastKeyboardTarget = null;
     this.capturedScopes.clear();
     this.pendingScopes.clear();
     this.clearSelectionState();
@@ -346,8 +393,11 @@ class ComposerImpl implements Composer {
     const focusedDied = focused !== null && (focused === entry || focused.inputTarget === surface);
     this.entries.splice(index, 1);
     if (focusedDied || (focused !== null && !this.entries.includes(focused))) {
-      this.focusedEntry = this.focusAfterRemoval(index, entry.opener);
+      this.setFocusedEntry(this.focusAfterRemoval(index, entry.opener));
     }
+    // A removed claim changes the keyboard target with no focus move: the
+    // surface below starts hearing keys again.
+    this.updateKeyboardFocus();
     if (this.lastPointerTarget === surface) this.lastPointerTarget = null;
     // The surface no longer paints, so its selection geometry goes with it; a
     // later capture from a portal into it cannot resurrect a stale scope.
@@ -719,8 +769,8 @@ class ComposerImpl implements Composer {
     if (claimIndex === -1) {
       // No claim, no trap to escape: the break-glass state is meaningless.
       this.lastConsumedChord = null;
-      const target = this.focusedEntry?.inputTarget;
-      if (target === undefined) {
+      const target = this.keyboardTarget();
+      if (target === null) {
         // Focus can be left with no live owner (a removal whose only
         // candidates were orphans). Tab is still the ring's: it enters at the
         // edge the direction comes from, so a null focus is recoverable and
@@ -772,7 +822,10 @@ class ComposerImpl implements Composer {
       // below (unreachable through the public API: an overlay always sits
       // above at least one base region), focus stays put.
       const below = this.entries[claimIndex - 1];
-      if (below !== undefined) this.focusedEntry = below;
+      if (below !== undefined) this.setFocusedEntry(below);
+      // The claim flag alone changes the keyboard target even when there is
+      // nothing below to focus.
+      this.updateKeyboardFocus();
       return true;
     }
     this.lastConsumedChord = { signature, at: now };
@@ -805,11 +858,11 @@ class ComposerImpl implements Composer {
       // does. Everything below the claim is inert, so the ring cannot walk to
       // a lower entry here.
       if (live.has(claim.inputTarget)) {
-        this.focusedEntry = claim;
+        this.setFocusedEntry(claim);
         return true;
       }
       if (this.focusedEntry !== null && live.has(this.focusedEntry.inputTarget)) return false;
-      this.focusedEntry = this.focusAfterRemoval(claimIndex, claim.opener);
+      this.setFocusedEntry(this.focusAfterRemoval(claimIndex, claim.opener));
       return this.focusedEntry !== null;
     }
     const ring: Entry[] = [];
@@ -821,7 +874,7 @@ class ComposerImpl implements Composer {
       ring.push(entry);
     }
     if (ring.length === 0) {
-      this.focusedEntry = null;
+      this.setFocusedEntry(null);
       return false;
     }
     const current = this.focusedEntry?.inputTarget;
@@ -829,11 +882,11 @@ class ComposerImpl implements Composer {
     if (start === -1) {
       // Focus names no live stop (empty before now, or orphaned): enter the
       // ring at the edge the direction comes from.
-      this.focusedEntry = direction === 1 ? ring[0]! : ring[ring.length - 1]!;
+      this.setFocusedEntry(direction === 1 ? ring[0]! : ring[ring.length - 1]!);
       return true;
     }
     if (ring.length === 1) return false;
-    this.focusedEntry = ring[(start + direction + ring.length) % ring.length]!;
+    this.setFocusedEntry(ring[(start + direction + ring.length) % ring.length]!);
     return true;
   }
 
@@ -977,6 +1030,7 @@ class ComposerSurface implements Surface {
   /** Render roots currently attached (`Backend.attachRenderer`), counting. */
   private renderers = 0;
   private readonly resizeHandlers = new Set<() => void>();
+  private readonly focusHandlers = new Set<() => void>();
   private readonly schemeUnsubs = new Set<() => void>();
 
   constructor(id: number, composer: ComposerImpl, outer: Backend, size: RegionSize) {
@@ -1047,6 +1101,26 @@ class ComposerSurface implements Surface {
     return () => { this.resizeHandlers.delete(handler); };
   }
 
+  /** The `Backend.isFocused` seam: whether a key would reach this tree now. */
+  isFocused(): boolean {
+    return this.alive && this.composer.keyboardTarget() === this;
+  }
+
+  /** The `Backend.onFocusChange` seam. A subscription on a dead surface is a
+   *  no-op, like every other subscription here. */
+  onFocusChange(handler: () => void): () => void {
+    if (!this.alive) return () => {};
+    this.focusHandlers.add(handler);
+    return () => { this.focusHandlers.delete(handler); };
+  }
+
+  /** Internal: the keyboard answer changed — the composer calls the loser
+   *  first, then the winner. Silent once the surface is gone. */
+  notifyFocusChange(): void {
+    if (!this.alive) return;
+    for (const handler of [...this.focusHandlers]) handler();
+  }
+
   origin(): { x: number; y: number } {
     return { x: this.rect.left, y: this.rect.top };
   }
@@ -1114,6 +1188,9 @@ class ComposerSurface implements Surface {
     this.buffer = null;
     this.keyHandlers.clear();
     this.resizeHandlers.clear();
+    // Clear before detach: the composer's focus reconciliation must not call
+    // listeners of a root that is being torn down.
+    this.focusHandlers.clear();
     for (const stop of [...this.schemeUnsubs]) stop();
     // detach() reconciles the outer key subscription with the handlers just
     // dropped, and schedules the frame that no longer paints this surface.

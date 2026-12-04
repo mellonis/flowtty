@@ -48,6 +48,20 @@ export interface Backend {
    */
   attachRenderer?(): () => void;
   /**
+   * Whether keyboard focus reaches this backend's tree right now. A composing
+   * layer's surface reports the answer of its one routing authority, so a tree
+   * can follow the composer's focus: `useFocus()` (and every component's
+   * focused look) reads it. Ordinary backends omit it — the single-root answer
+   * is always yes — and never see the call.
+   */
+  isFocused?(): boolean;
+  /**
+   * Called after `isFocused()` flips. Returns an unsubscribe function. The
+   * surface the keyboard left is called first, then the one that gained it.
+   * Ordinary backends omit this together with `isFocused`.
+   */
+  onFocusChange?(handler: () => void): () => void;
+  /**
    * After each paint, the selection geometry this tree drew, in frame
    * coordinates: its `selectionScope` boxes (the regions a drag starting
    * inside them may not leave, each with the `selectable={false}` cells

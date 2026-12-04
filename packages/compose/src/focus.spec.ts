@@ -1,6 +1,6 @@
 import { createElement, useState } from 'react';
 import { describe, expect, test } from 'vitest';
-import { Box, FocusGroup, TextInput, render } from '@flowtty/react';
+import { Box, FocusGroup, Text, TextInput, render, useInput } from '@flowtty/react';
 import { TestBackend, flush, flushAsync } from '@flowtty/core/testing';
 import { createComposer } from './index.js';
 
@@ -490,5 +490,89 @@ describe('focus ring', () => {
       root.unmount();
       composer.dispose();
     }
+  });
+});
+
+describe('surface focus', () => {
+  test('a surface reports the keyboard focus; the old surface hears the blur first', () => {
+    const outer = new TestBackend(40, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 20) });
+    const right = composer.surface({ size: rect(20, 20) });
+    const heard: string[] = [];
+    left.onFocusChange(() => heard.push('left'));
+    right.onFocusChange(() => heard.push('right'));
+    expect(left.isFocused()).toBe(true);
+    expect(right.isFocused()).toBe(false);
+    composer.focus(right);
+    expect(left.isFocused()).toBe(false);
+    expect(right.isFocused()).toBe(true);
+    expect(heard).toEqual(['left', 'right']);
+    composer.focus(right);
+    expect(heard).toEqual(['left', 'right']); // a no-op fires nothing
+  });
+
+  test('a portaled overlay focuses the tree that owns it, not the overlay', () => {
+    const outer = new TestBackend(40, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 20) });
+    composer.surface({ size: rect(20, 20) });
+    const heard: string[] = [];
+    left.onFocusChange(() => heard.push('left'));
+    // No render root attaches to the overlay: its content is the opener's tree,
+    // so the keyboard answer must not move.
+    const overlay = composer.overlay({ opener: left, size: rect(0, 20) });
+    composer.focus(overlay);
+    expect(composer.focused).toBe(left);
+    expect(left.isFocused()).toBe(true);
+    expect(heard).toEqual([]);
+  });
+
+  test('a claimed overlay with its own render root owns the keyboard', async () => {
+    const outer = new TestBackend(40, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 20) });
+    const right = composer.surface({ size: rect(20, 20) });
+    function Trap() {
+      useInput((key) => key.ctrl === true && key.name === 'c');
+      return createElement(Text, null, 'trap');
+    }
+    const overlay = composer.overlay({ opener: left, claim: true, size: rect(0, 20) });
+    await render(createElement(Trap), overlay); // attachRenderer makes the surface the input target
+    expect(overlay.isFocused()).toBe(true); // the claim holds the keys...
+    expect(composer.focused).toBe(left); // ...though the focused entry did not move
+    outer.press({ name: 'c', ctrl: true });
+    outer.press({ name: 'c', ctrl: true }); // break-glass releases
+    expect(overlay.isFocused()).toBe(false);
+    expect(right.isFocused()).toBe(true); // the entry below took the keyboard
+  });
+
+  test('the tab ring flips the surfaces', async () => {
+    const outer = new TestBackend(40, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 20) });
+    const right = composer.surface({ size: rect(20, 20) });
+    const log: string[] = [];
+    await render(createElement(OneField, { log }), left);
+    await render(createElement(OneField, { log }), right);
+    outer.press({ name: 'tab' });
+    await flush();
+    expect(right.isFocused()).toBe(true);
+    expect(left.isFocused()).toBe(false);
+  });
+
+  test('a disposed surface goes quiet; its neighbour takes the keyboard', () => {
+    const outer = new TestBackend(40, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 20) });
+    const right = composer.surface({ size: rect(20, 20) });
+    const heard: string[] = [];
+    left.onFocusChange(() => heard.push('left'));
+    right.onFocusChange(() => heard.push('right'));
+    composer.focus(right);
+    right.dispose?.();
+    expect(right.isFocused()).toBe(false);
+    expect(left.isFocused()).toBe(true);
+    expect(heard).toEqual(['left', 'right', 'left']); // the dead one never heard its own blur
   });
 });
