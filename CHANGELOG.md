@@ -8,7 +8,7 @@ released together.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.
 
-## Unreleased
+## 1.0.0-alpha.44 — 2026-12-04
 
 ### Added
 
