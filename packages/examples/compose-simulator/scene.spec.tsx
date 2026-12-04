@@ -6,6 +6,7 @@ import type { Buffer } from '@flowtty/core';
 import { TestBackend, flush, flushAsync } from '@flowtty/core/testing';
 import { createComposer, type Composer } from '@flowtty/compose';
 import {
+  CHAT_MESSAGES,
   createToastStore,
   mountSimulator,
   type SimulatorHost,
@@ -193,6 +194,11 @@ test('wheel over the left list scrolls it and leaves the right zone still', asyn
     const beforeRight = regionText(h.outer.lastBuffer, RIGHT);
     // Row 0 is the zone title; the list's first visible row is row 1.
     expect(beforeLeft.split('\n')[1]).toContain('task-00');
+    // The right chat overflows at this size and rests at its first row: a
+    // wheel that leaked across the split would move it, so the still
+    // assertions below have teeth.
+    expect(beforeRight.split('\n')[1]).toContain('1. welcome to the chat');
+    expect(beforeRight).not.toContain(`${CHAT_MESSAGES.length}.`);
 
     // Two notches at three rows each: the list's first visible row moves.
     h.outer.wheel('down', 5, 5, 2);
@@ -204,7 +210,9 @@ test('wheel over the left list scrolls it and leaves the right zone still', asyn
     expect(afterRows[1]).toContain('task-06');
     expect(afterRows[1]).not.toContain('task-00');
     expect(afterRows.slice(1, 22).join('\n')).not.toContain('task-00');
-    // Isolation: the neighbouring root's pixels did not move at all.
+    // Isolation: the neighbouring root's pixels did not move at all — the
+    // chat still rests at its first row, and nothing else in the zone changed.
+    expect(afterRight.split('\n')[1]).toContain('1. welcome to the chat');
     expect(afterRight).toBe(beforeRight);
   } finally {
     h.sim.dispose();

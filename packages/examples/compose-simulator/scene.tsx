@@ -1,6 +1,6 @@
-// The worked case of docs/internal/plans/separate-roots.md, as one scene:
-// two base regions with their own render roots, a toast corner that accumulates
-// pushed content, and a modal portaled out of the LEFT tree over a scrim.
+// The worked case, as one scene: two base regions with their own render roots,
+// a toast corner that accumulates pushed content, and a modal portaled out of
+// the LEFT tree over a scrim.
 //
 // This file is the scene, not a host: `main.tsx` mounts it on a TtyBackend and
 // `scene.spec.tsx` on a TestBackend. Only the backend and the toast source
@@ -48,11 +48,17 @@ export const PAGE_SIZES: SelectItem<number>[] = [
   { value: 50, label: '50 rows' },
 ];
 
-/** The RIGHT zone's fixed conversation. */
+/**
+ * The RIGHT zone's conversation: thirty lines, so the chat overflows the
+ * 24-row half at the spec's size. Top-anchored (the default), a wheel that
+ * leaked across the split would scroll it — which the isolation pin in
+ * `scene.spec.tsx` must be able to see.
+ */
 export const CHAT_MESSAGES: readonly string[] = [
   'welcome to the chat',
   'the composer keeps roots apart',
   'tab crosses the split',
+  ...Array.from({ length: 27 }, (_, i) => `chat line ${i + 4}`),
 ];
 
 /** What the simulator's timer pushes into the corner, in order. */
@@ -287,7 +293,7 @@ export function RightZone(): ReactNode {
         <Text bold>CHAT</Text>
         <Text dim> · right root</Text>
       </Box>
-      <ScrollBox flexGrow={1} flexShrink={1} anchor="bottom">
+      <ScrollBox flexGrow={1} flexShrink={1}>
         {CHAT_MESSAGES.map((message, index) => (
           <Text key={message}>{`${index + 1}. ${message}`}</Text>
         ))}
