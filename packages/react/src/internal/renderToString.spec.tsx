@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { afterEach, expect, test } from 'vitest';
 import { Buffer } from '@flowtty/core';
-import { renderToString, Box, Text, Table } from '../index.js';
+import { renderToString, Box, Text, Table, Portal, type PortalTarget } from '../index.js';
 
 afterEach(() => {
   process.removeAllListeners('uncaughtException');
@@ -75,6 +75,23 @@ test('state set in an effect is captured in its settled form', async () => {
     return <Text>{text}</Text>;
   }
   expect(await renderToString(<Late />)).toBe('done');
+});
+
+test('a Portal renders in place and never paints its target', async () => {
+  const draws: Buffer[] = [];
+  const target: PortalTarget = {
+    size: () => ({ width: 10, height: 1 }),
+    draw: (buffer: Buffer) => { draws.push(buffer); },
+  };
+  const out = await renderToString(
+    <Box flexDirection="row">
+      <Text>opener </Text>
+      <Portal target={target}><Text>modal</Text></Portal>
+    </Box>,
+  );
+  // No second surface exists to paint into: the children stay in the frame.
+  expect(out).toBe('opener modal');
+  expect(draws).toHaveLength(0);
 });
 
 test('an error thrown by the tree rejects the promise', async () => {

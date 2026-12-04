@@ -1,6 +1,7 @@
-import { type ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { type Backend, type Buffer } from '@flowtty/core';
 import { render } from './render.js';
+import { PortalHostContext } from './portal-layout.js';
 
 export interface RenderToStringOptions {
   /** Columns to lay out in. Default 80. */
@@ -82,7 +83,15 @@ export async function renderToString(
   let fail!: (error: unknown) => void;
   const failed = new Promise<never>((_resolve, reject) => { fail = reject; });
 
-  const handle = await render(element, backend, { onError: ({ error }) => { fail(error); } });
+  const handle = await render(
+    // There is no second surface to paint into: a `<Portal target>` degrades to
+    // its documented in-place fallback, exactly like no target at all. Without
+    // this the element would inherit the host `render()` provides, and portaled
+    // children would vanish from the string while mutating the external target.
+    createElement(PortalHostContext.Provider, { value: null }, element),
+    backend,
+    { onError: ({ error }) => { fail(error); } },
+  );
   try {
     await Promise.race([settle(backend), failed]);
   } finally {
