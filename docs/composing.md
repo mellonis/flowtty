@@ -126,9 +126,12 @@ toast.move({ left: width - 34, top: 1, width: 0, height: 0 });
   if the size changed, hands the root an `onResize` — its tree re-lays out.
 - A **`fit`** region lays out at the available width with an unbounded height,
   then settles at the width of what it painted (capped by `maxWidth`) and the
-  height it painted (capped by `maxHeight` and by the screen). `move(rect)`
-  places it; it does not resize it. A fit region measures again when its content
-  or the screen changes.
+  height it painted (capped by `maxHeight` and by the screen). The caps also
+  respect where the region sits: near the right or bottom edge it settles no
+  wider or taller than the cells between its origin and the edge, so it never
+  lays out into a region the composer will clip. `move(rect)` places it; it does
+  not resize it. A fit region measures again when its content or the screen
+  changes.
 - A region never paints outside its clip: a buffer painted for an older, larger
   rect cannot spill into a neighbour.
 - The outer terminal resizing is the composer's event. Every surface is told;

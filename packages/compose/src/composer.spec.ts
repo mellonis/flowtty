@@ -196,6 +196,27 @@ describe('createComposer', () => {
     }
   });
 
+  test('a fit region near the right edge is capped by the screen remainder', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const surface = composer.surface({ size: { kind: 'fit', maxWidth: 40 } });
+    // Ten columns remain between this origin and the right edge.
+    surface.move({ left: 10, top: 0, width: 0, height: 0 });
+
+    const root = await render(createElement(Box, null, createElement(Text, null, 'a longer message')), surface);
+
+    try {
+      await flushAsync(outer);
+      // The cap is the remainder, not the whole screen: a 16-wide content
+      // settles at 10 instead of laying out into cells the composer clips.
+      expect(surface.size().width).toBe(10);
+      expect(surface.origin().x + surface.size().width).toBeLessThanOrEqual(20);
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+
   test('a fit region that shrank grows back to its content under the cap', async () => {
     const outer = new TestBackend(20, 4);
     const composer = createComposer(outer);

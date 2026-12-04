@@ -1305,20 +1305,30 @@ class ComposerSurface implements Surface {
       : 0;
   }
 
-  // The widest the region may settle: `maxWidth` when given, else the outer
-  // width — and never wider than the screen either way.
+  // The widest the region may settle: `maxWidth` when given, else the columns
+  // left of its origin — a fit region near the right edge must not lay out into
+  // cells the composer would clip. An origin past the edge leaves no room; the
+  // region keeps one cell (clipped away by the composer) rather than collapsing
+  // to a negative size.
   private capWidth(): number {
     const outer = this.outer.size().width;
     const available = Number.isFinite(outer) ? Math.max(0, Math.floor(outer)) : Number.POSITIVE_INFINITY;
-    const bounded = Math.min(this.maxWidth ?? available, available);
+    const room = Number.isFinite(available)
+      ? Math.max(1, available - this.rect.left)
+      : Number.POSITIVE_INFINITY;
+    const bounded = Math.min(this.maxWidth ?? room, room);
     return Number.isFinite(bounded) ? Math.max(0, Math.floor(bounded)) : 0;
   }
 
-  // The tallest the region may settle; `Infinity` when the outer is unbounded.
+  // The tallest the region may settle, clamped by its origin the same way;
+  // `Infinity` when the outer is unbounded.
   private capHeight(): number {
     const outer = this.outer.size().height;
     const available = Number.isFinite(outer) ? Math.max(0, Math.floor(outer)) : Number.POSITIVE_INFINITY;
-    const bounded = Math.min(this.maxHeight ?? available, available);
+    const room = Number.isFinite(available)
+      ? Math.max(1, available - this.rect.top)
+      : Number.POSITIVE_INFINITY;
+    const bounded = Math.min(this.maxHeight ?? room, room);
     return Number.isFinite(bounded) ? Math.max(0, Math.floor(bounded)) : Number.POSITIVE_INFINITY;
   }
 }
