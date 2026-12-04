@@ -65,8 +65,12 @@ function makeKeySource(
       const phase = options?.capture ? capture : options?.fallback ? fallback : bubble;
       phase.add(handler);
       return () => {
-        phase.delete(handler);
-        if (count() === 0) {
+        // Deleting a key that is no longer the same handler must not be the
+        // one that turns the stream off: only a delete that removed THIS
+        // handler may retire the backend subscription (a repeated release
+        // after a re-attach must not strand a live subscriber with no stream).
+        const removed = phase.delete(handler);
+        if (removed && count() === 0) {
           detachBackend?.();
           detachBackend = undefined;
         }
