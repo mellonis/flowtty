@@ -24,3 +24,19 @@ test('the mouse demo renders, and a move over a card lights the card and the pan
   expect(backend.lastFrame).toContain('alpha: leave');
   r.unmount();
 });
+
+test('the focused filter list owns printable keys; Ctrl+Q is the quit', async () => {
+  const backend = new TestBackend(110, 40);
+  const r = await render(<App />, backend);
+  await flushAsync(backend);
+
+  // A focused filter list takes a printable key first: q is filter text, and
+  // the app's fallback quit never hears it.
+  backend.press({ name: 'q' });
+  await flush();
+  expect(backend.lastFrame).toContain('filter: q');
+
+  // The quit chord is not the list's, so it falls through to the app.
+  backend.press({ name: 'q', ctrl: true });
+  await r.waitUntilExit();
+});

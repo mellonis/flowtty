@@ -115,7 +115,7 @@ export function App(): ReactNode {
   const { exit } = useApp();
   const [trace, setTrace] = useState<string[]>([]);
   const onTrace = (line: string) => setTrace((t) => [...t.slice(-2), line]);
-  useInput((key) => { if (key.name === 'q') { exit(); return true; } return false; }, { fallback: true });
+  useInput((key) => { if (key.ctrl === true && key.name === 'q') { exit(); return true; } return false; }, { fallback: true });
   return (
     <Box flexDirection="column">
       <Box flexDirection="row">
@@ -129,7 +129,7 @@ export function App(): ReactNode {
       <Box flexDirection="column" border="single" borderTitle=" hover trace (last 3) " paddingX={1}>
         {trace.length === 0 ? <Text dim>no enter / leave yet</Text> : trace.map((l, i) => <Text key={i}>{l}</Text>)}
       </Box>
-      <Text dim>q quits · needs a terminal that reports the mouse</Text>
+      <Text dim>Ctrl+Q quits · needs a terminal that reports the mouse</Text>
     </Box>
   );
 }
