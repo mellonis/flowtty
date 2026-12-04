@@ -222,6 +222,103 @@ describe('focus ring', () => {
     }
   });
 
+  // The ring is one stop per TREE, not per entry. An unclaimed overlay portaled
+  // from an earlier region owns no renderer, so its input target is that
+  // region's tree: entries [B1, B2, B3, O(≡B2)] must ring B1→B2→B3→B1, not
+  // B1→B2→B3→O→B1 (which would revisit B2 and make b2 a phantom stop).
+  test('a portaled entry sharing a tree with an earlier region is skipped on the way around', async () => {
+    const outer = new TestBackend(30, 4);
+    const composer = createComposer(outer);
+    const first = composer.surface({ size: rect(0, 10) });
+    const second = composer.surface({ size: rect(10, 10) });
+    const third = composer.surface({ size: rect(20, 10) });
+    const firstLog: string[] = [];
+    const secondLog: string[] = [];
+    const thirdLog: string[] = [];
+
+    const firstRoot = await render(createElement(OneField, { log: firstLog }), first);
+    const secondRoot = await render(createElement(OneField, { log: secondLog }), second);
+    const thirdRoot = await render(createElement(OneField, { log: thirdLog }), third);
+
+    try {
+      await flushAsync(outer);
+      // Opened from the middle region and never mounted: a portaled overlay
+      // whose content belongs to the middle tree. It lands last in the entries.
+      composer.overlay({ opener: second, size: fit });
+
+      expect(composer.focused).toBe(first);
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(second);
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(third);
+
+      // The next TREE after the third is the first: the overlay is the middle
+      // tree again, not a new stop.
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(first);
+
+      // And the walk keeps going through the real order, not through the
+      // phantom stop: first → second, never "first → overlay".
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(second);
+    } finally {
+      thirdRoot.unmount();
+      secondRoot.unmount();
+      firstRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  // Disposing a base region is public API. An overlay that tree opened can be
+  // left behind as an entry with no live owner; focus must never resolve to the
+  // disposed surface (and the ring must never stop on that orphan).
+  test('disposing a base region with a portaled overlay open never leaves focus on the disposed surface', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: rect(0, 20) });
+    const baseLog: string[] = [];
+    const liveLog: string[] = [];
+
+    const baseRoot = await render(createElement(OneField, { log: baseLog }), base);
+    // A live overlay with its own tree, then an older-slot orphan-to-be: the
+    // LIFO sibling rule puts the portaled one directly above the base.
+    const live = composer.overlay({ opener: base, size: fit });
+    const liveRoot = await render(createElement(OneField, { log: liveLog }), live);
+    const portaled = composer.overlay({ opener: base, size: fit });
+
+    try {
+      await flushAsync(outer);
+      composer.focus(portaled);
+      // Focus is in the base's tree (the portaled entry owns no renderer).
+      expect(composer.focused).toBe(base);
+
+      base.dispose?.();
+      await flushAsync(outer);
+
+      // The orphaned portaled entry is the slot the old fallback picked; it
+      // must be skipped for the live overlay instead.
+      expect(composer.focused).not.toBe(base);
+      expect(composer.focused).toBe(live);
+      expect(() => outer.press({ name: 'tab' })).not.toThrow();
+      await flush();
+      expect(composer.focused).toBe(live);
+
+      // With the last live entry gone only the orphan remains: nothing to focus.
+      live.dispose?.();
+      await flushAsync(outer);
+      expect(composer.focused).toBeNull();
+      expect(() => outer.press({ name: 'tab' })).not.toThrow();
+    } finally {
+      liveRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
   test('focus returns to the opener when the overlay closes', async () => {
     const outer = new TestBackend(40, 4);
     const composer = createComposer(outer);

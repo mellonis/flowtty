@@ -298,10 +298,7 @@ class ComposerImpl implements Composer {
     const focusedDied = focused !== null && (focused === entry || focused.inputTarget === surface);
     this.entries.splice(index, 1);
     if (focusedDied || (focused !== null && !this.entries.includes(focused))) {
-      const opener = entry.opener;
-      this.focusedEntry = opener !== null && this.entries.includes(opener)
-        ? opener
-        : this.entries[Math.min(index, this.entries.length - 1)] ?? null;
+      this.focusedEntry = this.focusAfterRemoval(index, entry.opener);
     }
     if (this.lastPointerTarget === surface) this.lastPointerTarget = null;
     // A removed entry's claim is gone with it: the topmost claim still in the
@@ -310,6 +307,28 @@ class ComposerImpl implements Composer {
     this.lastConsumedChord = null;
     this.updateKeySubscription();
     this.scheduleCompose();
+  }
+
+  /**
+   * Internal: where focus goes when its entry (or its input target's surface)
+   * was removed. The opener is preferred — a closing overlay returns focus to
+   * the tree that opened it — but only while the opener still resolves to a
+   * LIVE surface. Disposing a base region is public API and can leave an
+   * overlay it opened behind as an orphan (its opener entry is gone); an entry
+   * whose input target is no surface in the stack must never receive focus,
+   * because `focused` would then name the disposed surface. Failing the opener,
+   * the nearest remaining live entry from the vacated slot upward wins; with
+   * none, there is nothing to focus.
+   */
+  private focusAfterRemoval(index: number, opener: Entry | null): Entry | null {
+    const live = new Set(this.entries.map((entry) => entry.surface));
+    const usable = (entry: Entry): boolean => live.has(entry.inputTarget);
+    if (opener !== null && this.entries.includes(opener) && usable(opener)) return opener;
+    for (let offset = 0; offset < this.entries.length; offset++) {
+      const candidate = this.entries[Math.min(index + offset, this.entries.length - 1)];
+      if (candidate !== undefined && usable(candidate)) return candidate;
+    }
+    return null;
   }
 
   /** Internal: whether the whole composing layer has been disposed. */
@@ -459,33 +478,47 @@ class ComposerImpl implements Composer {
    * Move focus one step along the tab ring and return whether it moved. The
    * ring is the one `entries` list in order — never a second focus source.
    * With a claim active its entry is the only candidate (everything below is
-   * inert, and the ring may not walk out of the claim); without one the walk
-   * starts after the focused entry and wraps. Entries whose content is
-   * portaled share their opener's input target, so they are skipped: landing
-   * on one would put the caret back in the tree the ring just left.
+   * inert, and the ring may not walk out of the claim).
+   *
+   * Without a claim, the ring has ONE stop per TREE, at that tree's first
+   * entry: an entry whose content is portaled shares its opener's input
+   * target, so it is the same stop, never a second one. Keeping first
+   * occurrences is what makes `[B1, B2, B3, O(≡B2)]` ring `B1, B2, B3` in
+   * both directions instead of stopping on B2 again via O. An entry whose
+   * input target is no surface in the stack is an orphan (its opener was
+   * disposed) and is not a stop at all.
    */
   private advanceFocus(direction: 1 | -1): boolean {
-    const count = this.entries.length;
-    if (count === 0) return false;
+    if (this.entries.length === 0) return false;
     const claimIndex = this.activeClaimIndex();
     if (claimIndex !== -1) {
       this.focusedEntry = this.entries[claimIndex]!;
       return true;
     }
-    const from = this.focusedEntry;
-    if (from === null || !this.entries.includes(from)) {
-      this.focusedEntry = this.entries[0]!;
+    const live = new Set(this.entries.map((entry) => entry.surface));
+    const ring: Entry[] = [];
+    const seen = new Set<ComposerSurface>();
+    for (const entry of this.entries) {
+      const target = entry.inputTarget;
+      if (!live.has(target) || seen.has(target)) continue;
+      seen.add(target);
+      ring.push(entry);
+    }
+    if (ring.length === 0) {
+      this.focusedEntry = null;
+      return false;
+    }
+    const current = this.focusedEntry?.inputTarget;
+    const start = current === undefined ? -1 : ring.findIndex((entry) => entry.inputTarget === current);
+    if (start === -1) {
+      // Focus names no live stop (empty before now, or orphaned): enter the
+      // ring at the edge the direction comes from.
+      this.focusedEntry = direction === 1 ? ring[0]! : ring[ring.length - 1]!;
       return true;
     }
-    const start = this.entries.indexOf(from);
-    const current = from.inputTarget;
-    for (let step = 1; step <= count; step++) {
-      const candidate = this.entries[(((start + direction * step) % count) + count) % count]!;
-      if (candidate.inputTarget === current) continue;
-      this.focusedEntry = candidate;
-      return true;
-    }
-    return false;
+    if (ring.length === 1) return false;
+    this.focusedEntry = ring[(start + direction + ring.length) % ring.length]!;
+    return true;
   }
 
   // Index of the topmost claimed entry, or -1 when nothing claims the keyboard.
