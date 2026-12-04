@@ -8,6 +8,20 @@ released together.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.
 
+## Unreleased
+
+### Added
+
+- **Portal frames layer over their target's frame.** A surface that hosts its
+  own render root and is also a `<Portal>` target now composes a stack: the
+  root's frame at the bottom, one frame per portal above it in draw order, and
+  the rows each frame actually inked decide what a click belongs to. On a
+  portal's cells the click reaches the tree that drew those pixels — in that
+  tree's own frame coordinates — elsewhere it reaches the surface's root as
+  before. A portal that unmounts takes its frame with it. A target without the
+  new optional `attachLayer` is a single painter, unchanged. See
+  docs/composing.md.
+
 ## 1.0.0-alpha.43 — 2026-12-04
 
 ### Added

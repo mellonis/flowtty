@@ -17,7 +17,7 @@ import {
   type SelectionScope,
   type SelectionSegment,
 } from '@flowtty/core/host';
-import { composeBuffers, type BufferLayer } from './composeBuffers.js';
+import { composeBuffers, composeLayers, contentBounds, type BufferLayer, type ContentLayer } from './composeBuffers.js';
 import { routePointer, type SurfaceKey } from './routing.js';
 import type {
   ComposerCopyEvent,
@@ -160,6 +160,16 @@ interface Entry {
 // An empty buffer for scrim layers: the dim is their whole effect, and their
 // clip (not their buffer) says how far it reaches. `Buffer(0, 0)` blits nothing.
 const EMPTY_SCRIM_BUFFER = new Buffer(0, 0);
+
+// The key of a surface's base layer: the frame its own render root draws. It
+// always composes at the bottom, whatever the draw order says.
+const BASE_LAYER: object = {};
+
+/** One paint layer of a surface: a frame and the tree (`from`) that drew it —
+ *  the base layer's is undefined (the surface's own root). */
+interface SurfaceLayer extends ContentLayer {
+  from?: Backend;
+}
 
 interface ResolvedOptions {
   breakGlass: boolean;
@@ -757,6 +767,22 @@ class ComposerImpl implements Composer {
     // Every routing target is one of this composer's own surfaces; the public
     // `Surface` is the shared shape routing may name.
     const target = result.surface as ComposerSurface;
+    // Pixels decide: a click on a portal layer's own cells belongs to the tree
+    // whose frame drew them — that tree's own mouse controller resolves its
+    // boxes there, in its own frame's coordinates. A backdrop event belongs to
+    // the claim as before, and cells no layer owns reach the surface's root as
+    // before.
+    if (result.kind !== 'backdrop') {
+      const layer = target.portalLayerAt(result.local.x, result.local.y);
+      const from = layer?.from as ComposerSurface | undefined;
+      if (from !== undefined && from !== target && typeof from.deliverKey === 'function') {
+        const origin = from.origin();
+        const owned: SurfaceKey = { ...key, x: key.x! - origin.x, y: key.y! - origin.y };
+        const consumed = from.deliverKey(owned);
+        this.lastPointerTarget = from;
+        return consumed;
+      }
+    }
     const local: SurfaceKey = result.kind === 'backdrop'
       ? { ...key, x: result.local.x, y: result.local.y, backdrop: true }
       : { ...key, x: result.local.x, y: result.local.y };
@@ -1014,6 +1040,7 @@ class ComposerSurface implements Surface {
   private readonly kind: RegionSize['kind'];
   private readonly maxWidth: number | undefined;
   private readonly maxHeight: number | undefined;
+  private layers = new Map<object, SurfaceLayer>();
   private buffer: Buffer | null = null;
   private disposed = false;
   private fitWidth = 0;
@@ -1069,14 +1096,81 @@ class ComposerSurface implements Surface {
       : { width: this.rect.width, height: this.rect.height };
   }
 
+  /**
+   * The surface's own root's frame — the base layer, always at the bottom of
+   * the stack. A portal's frames land above it through `attachLayer`'s slot,
+   * so a surface can host both at once: see docs/composing.md (the portal
+   * frame rule).
+   */
   draw(buffer: Buffer): void {
     if (!this.alive) return;
-    // One painter per surface: this frame is this region's own root. A surface
-    // also used as a `<Portal>` target would be overwritten by the portal —
-    // see docs/composing.md (regions and the portal rule).
-    this.buffer = buffer;
-    if (this.kind === 'fit') this.observeFit(buffer);
+    this.layers.set(BASE_LAYER, { frame: buffer, bounds: contentBounds(buffer) });
+    this.recomposeLayers();
+    if (this.kind === 'fit') this.observeFit(this.buffer ?? buffer);
     this.composer.scheduleCompose();
+  }
+
+  /** The `PortalTarget.attachLayer` seam: one paint slot per tree that portals
+   *  into this surface. Its frames layer above whatever else paints here (in
+   *  draw order) and go away with `release()` — a portal that unmounts takes
+   *  its frame with it (the stale-layer rule). */
+  attachLayer(from: Backend): { draw(buffer: Buffer): void; release(): void } {
+    const key = {};
+    return {
+      draw: (buffer: Buffer): void => {
+        if (!this.alive) return;
+        this.layers.set(key, { frame: buffer, from, bounds: contentBounds(buffer) });
+        this.recomposeLayers();
+        if (this.kind === 'fit') this.observeFit(this.buffer ?? buffer);
+        this.composer.scheduleCompose();
+      },
+      release: (): void => {
+        if (!this.layers.delete(key)) return;
+        this.recomposeLayers();
+        this.composer.scheduleCompose();
+      },
+    };
+  }
+
+  /** Internal: the portal layer that owns this cell — its content bound, the
+   *  rectangle the frame actually inked, is its footprint. Cells no layer owns
+   *  reach the base root. Topmost first: later draws above. */
+  portalLayerAt(x: number, y: number): SurfaceLayer | undefined {
+    // Reverse insertion order — later draws above (the base's key is skipped;
+    // the base composes first wherever it was drawn).
+    const layers = Array.from(this.layers.entries());
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const [key, layer] = layers[i]!;
+      if (key === BASE_LAYER) continue;
+      const bounds = layer.bounds;
+      if (bounds === null) continue;
+      if (x >= bounds.left && x < bounds.left + bounds.width && y >= bounds.top && y < bounds.top + bounds.height) {
+        return layer;
+      }
+    }
+    return undefined;
+  }
+
+  /** Recompose the frame from the layers: the base first, every portal above
+   *  it in draw order. One layer stays byte-identical — the single-painter
+   *  path is untouched. */
+  private recomposeLayers(): void {
+    const layers: SurfaceLayer[] = [];
+    const base = this.layers.get(BASE_LAYER);
+    if (base !== undefined) layers.push(base);
+    for (const [key, layer] of this.layers) if (key !== BASE_LAYER) layers.push(layer);
+    if (layers.length === 0) return;
+    if (layers.length === 1) {
+      this.buffer = layers[0]!.frame;
+      return;
+    }
+    let width = 0;
+    let height = 0;
+    for (const { frame } of layers) {
+      width = Math.max(width, frame.width);
+      height = Math.max(height, frame.height);
+    }
+    this.buffer = composeLayers(width, height, layers);
   }
 
   onKey(handler: (key: Key) => unknown): () => void {
@@ -1192,6 +1286,7 @@ class ComposerSurface implements Surface {
     if (this.disposed) return;
     this.disposed = true;
     this.buffer = null;
+    this.layers.clear();
     this.keyHandlers.clear();
     this.resizeHandlers.clear();
     // Clear before detach: the composer's focus reconciliation must not call

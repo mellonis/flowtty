@@ -1,4 +1,5 @@
 import type { Buffer } from '../cells.js';
+import type { Backend } from '../backend.js';
 import type { Container } from './host.js';
 
 /**
@@ -7,16 +8,17 @@ import type { Container } from './host.js';
  * (`@flowtty/compose`'s Surface satisfies this), so the React adapter types its
  * `target` prop here and never imports the composer.
  *
- * A surface is painted by one painter: either its own render root or a portal,
- * not both. A target that also hosts its own root shows whichever frame was
- * written last — the portal replaces the root's content instead of layering
- * over it — and pointer events for its cells resolve against the wrong tree.
- * Pick one per surface; see `docs/composing.md` (regions and the portal rule).
+ * A target that takes `attachLayer` paints in layers: a slot's frames layer
+ * over whatever else paints into the surface (later draws above), and its
+ * `release` drops them. One without the seam is a single painter: `draw`
+ * behaves exactly as before. See `docs/composing.md` (the portal frame rule).
  *
  * The three methods are deliberately the smallest possible seam — the shape a
  * second render surface already has: a size to lay out against, a draw to
  * receive the painted frame, and (for pointer mapping) where its (0, 0) sits
- * on the screen. See `docs/internal/plans/separate-roots.md` ("Portal").
+ * on the screen. `attachLayer` is the one optional extra, and it only matters
+ * where frames would otherwise replace each other. See
+ * `docs/internal/plans/separate-roots.md` ("Portal").
  */
 export interface PortalTarget {
   /** The size the portal's children lay out against — their coordinate space. */
@@ -29,6 +31,21 @@ export interface PortalTarget {
    * origin is the screen's — the root's own frame at (0, 0).
    */
   origin?(): { x: number; y: number };
+  /**
+   * Take a paint slot for `from` — the tree whose frame draws land here. The
+   * slot carries its own `draw` so each frame is attributed to that tree; a
+   * target that needs nothing but last-writer-wins omits the member.
+   */
+  attachLayer?(from: Backend): PortalPaintSlot;
+}
+
+/**
+ * One portal's layer on a target: frames the owner draws, and a `release` that
+ * takes the layer off again (a portal that unmounts takes its frame with it).
+ */
+export interface PortalPaintSlot {
+  draw(buffer: Buffer): void;
+  release(): void;
 }
 
 /**

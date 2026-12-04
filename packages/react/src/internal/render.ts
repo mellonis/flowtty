@@ -268,7 +268,7 @@ export async function render(
     // skipped pass — no allocation, no re-layout.
     let portalLayoutMs = 0;
     let portalPaintMs = 0;
-    for (const { target, container: portalContainer } of portalLayout.list()) {
+    for (const { target, container: portalContainer, slot } of portalLayout.list()) {
       const { width: pWidth, height: pHeight } = target.size();
       // As above: a non-finite height means an unbounded target; it must not
       // reach paint(), which allocates width × height cells.
@@ -278,7 +278,11 @@ export async function render(
       const p1 = onFrame ? performance.now() : 0;
       const portalFrame = paint(portalContainer, pWidth, pBounded ?? contentHeight(portalContainer));
       const p2 = onFrame ? performance.now() : 0;
-      target.draw(portalFrame);
+      // A target with layers takes the frame through the tree's own slot, so
+      // each frame is attributed to the tree that painted it (and the layer
+      // ends with the portal); a single-painter target just gets `draw`.
+      if (slot) slot.draw(portalFrame);
+      else target.draw(portalFrame);
       // A target that is also a composing layer's surface takes the portal
       // subtree's selection geometry for its own frame. The portal seam itself
       // stays the three methods; this is feature-detected like the Backend hook.
@@ -365,7 +369,9 @@ export async function render(
   // Every portal in this tree, one Yoga root per target: the draw pass above
   // lays them out and paints them into their targets, and the mouse walk
   // hit-tests them. A tree that portals nothing holds an empty registry.
-  const portalLayout: PortalLayout = new PortalLayout(Yoga);
+  // The tree's own paint slots on layer-capable targets are keyed by this
+  // backend: a portal's frames land under the tree that painted them.
+  const portalLayout: PortalLayout = new PortalLayout(Yoga, backend);
   const { container, root, createPortal } = createRoot(Yoga, draw);
   const portalHost: PortalHost = { layout: portalLayout, createPortal };
 

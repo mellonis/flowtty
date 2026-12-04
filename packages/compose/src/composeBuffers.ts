@@ -120,3 +120,67 @@ function dimStyle(style: Style): Style {
   const { bold: _bold, ...rest } = style;
   return { ...rest, dim: true };
 }
+
+/**
+ * One frame one painter drew into a surface that layers: its content bound is
+ * the rectangle the frame actually inked (empties trimmed at both ends), and
+ * is the layer's footprint for both composition and pointer ownership. `null`
+ * means the frame painted nothing at all — it neither covers nor owns cells.
+ */
+export interface ContentLayer {
+  frame: Buffer;
+  bounds: Rect | null;
+}
+
+/**
+ * Compose one surface's layers: bottom layer first, each painting its content
+ * bound (blanks inside it included — the bound is the layer's area), clipped
+ * to the surface. Nothing else changes: a surface with a single layer composes
+ * to that layer alone. Pure, like {@link composeBuffers}.
+ */
+export function composeLayers(width: number, height: number, layers: readonly ContentLayer[]): Buffer {
+  const screen = new Buffer(width, height);
+  for (const layer of layers) {
+    const bounds = layer.bounds;
+    if (bounds === null) continue;
+    const left = Math.max(0, bounds.left);
+    const top = Math.max(0, bounds.top);
+    const right = Math.min(width, bounds.left + bounds.width);
+    const bottom = Math.min(height, bounds.top + bounds.height);
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        const cell = layer.frame.get(x, y);
+        if (cell.char === '') {
+          // The lead of a wide cluster sits left of the bound; half a glyph
+          // cannot show, so leave a blank in its style.
+          if (x === left) screen.set(x, y, ' ', cell.style);
+          continue;
+        }
+        const char = clusterWidth(cell.char) === 2 && x + 1 >= right ? ' ' : cell.char;
+        screen.set(x, y, char, cell.style);
+      }
+    }
+  }
+  return screen;
+}
+
+/** The rectangle a frame actually inked — its non-blank cells' bounding box
+ *  — or null when the frame is all blanks. */
+export function contentBounds(frame: Buffer): Rect | null {
+  let left = frame.width;
+  let top = frame.height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < frame.height; y++) {
+    for (let x = 0; x < frame.width; x++) {
+      const cell = frame.get(x, y);
+      if (cell.char === ' ' && Object.keys(cell.style).length === 0) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right < 0) return null;
+  return { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
