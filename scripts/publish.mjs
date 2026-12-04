@@ -12,6 +12,9 @@
 //   node scripts/publish.mjs --otp 123456 --compose    publish the *-compose fallback line instead
 //   node scripts/publish.mjs --dry-run [--compose]     print the name/version map; write nothing
 //
+// Never publish both lines at one version: `@flowtty/compose` has no suffix in
+// either line, so the two goals would collide on `@flowtty/compose@N`.
+//
 // Versions are NOT bumped here — bump, commit, then run this. Packages whose
 // version is already on the registry are skipped, so a partial run can be re-run.
 import { execFileSync } from 'node:child_process';
