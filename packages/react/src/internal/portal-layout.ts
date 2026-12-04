@@ -1,12 +1,12 @@
 import { createContext, useContext, type Context, type ReactNode } from 'react';
-import type { Backend, Buffer } from '@flowtty/core';
-import type { Container, PortalSurfaceHit, PortalTarget, Yoga } from '@flowtty/core/host';
+import type { Backend } from '@flowtty/core';
+import type { Container, PortalPaintSlot, PortalSurfaceHit, PortalTarget, Yoga } from '@flowtty/core/host';
 
 interface Entry {
   surface: PortalSurfaceHit & {
     /** The layer the frames land on (when the target offers slots); created
      *  with the first `attach`, released with the last `detach`. */
-    slot?: { draw(buffer: Buffer): void; release(): void } | null;
+    slot?: PortalPaintSlot | null;
   };
   /** Live `<Portal>`s registered against the target (commit-paired count). */
   count: number;
@@ -55,7 +55,13 @@ export class PortalLayout {
     const entry = this.entryFor(target);
     entry.count += 1;
     if (entry.count === 1) {
-      entry.surface.slot = this.owner === undefined ? null : (target.attachLayer?.(this.owner) ?? null);
+      const slot = this.owner === undefined ? null : (target.attachLayer?.(this.owner) ?? null);
+      entry.surface.slot = slot;
+      // The painted footprint the mouse walk reads (`PortalSurfaceHit.bounds`)
+      // is the slot's own answer for the frames this root draws through it. A
+      // slot that does not track bounds leaves it absent: the footprint is
+      // then the whole extent, as a single painter's frame means.
+      entry.surface.bounds = slot?.bounds === undefined ? undefined : () => slot.bounds?.() ?? null;
       this.order.push(entry.surface);
     }
   }
@@ -69,6 +75,7 @@ export class PortalLayout {
     if (entry.count === 0) {
       entry.surface.slot?.release();
       entry.surface.slot = null;
+      entry.surface.bounds = undefined;
       const at = this.order.indexOf(entry.surface);
       if (at >= 0) this.order.splice(at, 1);
     }
@@ -77,7 +84,7 @@ export class PortalLayout {
   /** This tree's portal roots in paint order (root-list iteration order).
    *  Each carries the slot its frames land on (`null` when the target does not
    *  do layers — then `draw` is the whole contract). */
-  list(): readonly (PortalSurfaceHit & { slot?: { draw(buffer: Buffer): void; release(): void } | null })[] {
+  list(): readonly (PortalSurfaceHit & { slot?: PortalPaintSlot | null })[] {
     return this.order;
   }
 

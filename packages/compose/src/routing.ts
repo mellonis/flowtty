@@ -37,13 +37,22 @@ export interface RouteEntry {
 }
 
 /** Where one pointer event goes, and in whose coordinate space. */
-export interface RouteResult<S extends Surface = Surface> {
+export interface RouteResult<S extends Surface = Surface, P extends Surface = S> {
   /** The surface whose subscribers hear it — the entry's input target. */
   surface: S | null;
   /** The event position in that surface's local coordinates — the receiving
    *  root's frame cells, which is the coordinate space its tree (and any
    *  subtree it portaled elsewhere) reads pointer keys in. */
   local: { x: number; y: number };
+  /**
+   * The surface the hit ENTRY paints into — the region's own — and the point
+   * in that surface's frame, or `null` on a drop or a backdrop (no region's
+   * pixels are under the pointer there). Where content is portaled (an
+   * overlay whose input target is its opener's tree) this differs from
+   * `surface`/`local`, and the layers whose pixels own the cell live HERE —
+   * a region's paint stack is its own, never its input target's.
+   */
+  paint: { surface: P; local: { x: number; y: number } } | null;
   /**
    * `region` — the pointer is over a live region (the entry's own input
    * target). `backdrop` — the pointer is off the top claim's region but the
@@ -78,10 +87,10 @@ export function routePointer<E extends RouteEntry>(
   screen: { width: number; height: number },
   x: number,
   y: number,
-): RouteResult<E['inputTarget']> {
+): RouteResult<E['inputTarget'], E['surface']> {
   // Off-screen coordinates belong to no region and no claim plane.
   if (x < 0 || y < 0 || x >= screen.width || y >= screen.height) {
-    return { surface: null, local: { x, y }, kind: 'drop' };
+    return { surface: null, local: { x, y }, paint: null, kind: 'drop' };
   }
 
   // The topmost claimed entry is the one active claim; everything strictly
@@ -103,20 +112,25 @@ export function routePointer<E extends RouteEntry>(
     const rect = entry.region();
     if (x < rect.left || y < rect.top || x >= rect.left + rect.width || y >= rect.top + rect.height) continue;
     const at = entry.inputTarget.origin();
+    const painted = entry.surface.origin();
     return {
       surface: entry.inputTarget,
       local: { x: x - at.x, y: y - at.y },
+      paint: { surface: entry.surface, local: { x: x - painted.x, y: y - painted.y } },
       kind: 'region',
     };
   }
 
-  if (claimIndex === -1) return { surface: null, local: { x, y }, kind: 'drop' };
+  if (claimIndex === -1) return { surface: null, local: { x, y }, paint: null, kind: 'drop' };
 
+  // The pointer is over no region's pixels — the scrim or inert territory —
+  // so there is no paint stack to read: the claim's backdrop event stands.
   const claim = entries[claimIndex]!;
   const at = claim.inputTarget.origin();
   return {
     surface: claim.inputTarget,
     local: { x: x - at.x, y: y - at.y },
+    paint: null,
     kind: 'backdrop',
   };
 }

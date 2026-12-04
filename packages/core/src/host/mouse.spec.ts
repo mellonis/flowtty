@@ -221,3 +221,43 @@ test('dispose() clears the hover without further callbacks after it', async () =
   m.observe();
   expect(calls).toEqual([true, false]);
 });
+
+test("a layered target's portal footprint is the bound its frames inked, cell by cell", async () => {
+  const clicks: string[] = [];
+  const frame = await newContainer();
+  box(frame, { width: 10, height: 3, onClick: () => clicks.push('frame') });
+  computeLayout(frame, 10, 3);
+
+  const portal = await newContainer();
+  box(portal, { width: 2, height: 1, onClick: () => clicks.push('portal') });
+  computeLayout(portal, 20, 3);
+
+  const hidden = await newContainer();
+  box(hidden, { width: 20, height: 3, onClick: () => clicks.push('hidden') });
+  computeLayout(hidden, 20, 3);
+
+  const target: { size: () => { width: number; height: number }; draw: () => void } = {
+    size: () => ({ width: 20, height: 3 }),
+    draw: () => {},
+  };
+  const m = new MouseController({
+    container: frame,
+    origin: () => ({ x: 0, y: 0 }),
+    portals: () => [
+      // The rectangle these frames actually inked — never the layout extent.
+      { container: portal, target, bounds: () => ({ left: 0, top: 0, width: 2, height: 1 }) },
+      // A frame that inked nothing owns no cells at all.
+      { container: hidden, target, bounds: () => null },
+    ],
+  });
+
+  expect(m.handle(down(0, 0))).toBe(true);
+  expect(m.handle(up(0, 0))).toBe(true);
+  // Outside the inked bound the target's own frame shows, so the frame's box
+  // is what is under the pointer (the portal's layout extent is irrelevant).
+  expect(m.handle(down(1, 1))).toBe(true);
+  expect(m.handle(up(1, 1))).toBe(true);
+  expect(m.handle(down(5, 1))).toBe(true);
+  expect(m.handle(up(5, 1))).toBe(true);
+  expect(clicks).toEqual(['portal', 'frame', 'frame']);
+});

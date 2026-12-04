@@ -10,7 +10,7 @@
 export type { Instance, TextInstance, Container, HostType, WrapContinuation } from './host.js';
 
 // Where a portaled subtree lays out and paints (a composing layer's region).
-export type { PortalTarget, PortalSurfaceHit } from './portalTarget.js';
+export type { PortalTarget, PortalSurfaceHit, PortalPaintSlot } from './portalTarget.js';
 
 // Tree construction + mutation
 export {

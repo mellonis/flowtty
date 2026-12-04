@@ -113,12 +113,18 @@ export class MouseController {
    * in their target's space, so the point is mapped through the two origins
    * (`backendOrigin` and `target.origin?.()` — both screen placement).
    *
-   * A portal's footprint owns its cells the way paint does: once the mapped
-   * point is inside the target's painted area, what is there is the portal's
-   * frame — blank rows included. An empty chain HELPS that decision stand:
-   * the cell is the portal's blank and nobody is under it, so the walk ends
-   * and no hidden frame box beneath is clicked. Outside the footprint the
-   * frame is live again, exactly as paint shows it.
+   * A portal's footprint owns its cells the way paint does — and paint shows
+   * what the footprint is. A layered target reports the bound its frames
+   * actually inked (pixels decide, `PortalSurfaceHit.bounds`): inside it what
+   * is there is the portal's frame, blank rows included — an empty chain
+   * HELPS that decision stand: the cell is the portal's blank and nobody is
+   * under it, so the walk ends and no hidden frame box beneath is clicked.
+   * Outside the bound the frame is live again, exactly as paint shows it —
+   * its box under the cell takes the click, and only where the frame has no
+   * click of its own does a stretched portal box over the cell keep one. A
+   * single painter's frame replaces the target wholesale, so its footprint is
+   * the whole extent the frame paints at — the fiction holds there because
+   * nothing shows beneath.
    *
    * Targets are tried in registration order for want of a better tie-break:
    * the order in which each tree registered its portals into its targets. A
@@ -130,18 +136,51 @@ export class MouseController {
     const portals = this.host.portals?.() ?? EMPTY_PORTALS;
     if (portals.length > 0) {
       const self = this.host.origin?.() ?? ZERO;
+      // A stretched portal box over a cell outside its inked bound, holding a
+      // click where the frame beneath has none (see the loop below).
+      let stretched: readonly HitBox[] | null = null;
       for (let i = portals.length - 1; i >= 0; i--) {
-        const { container, target } = portals[i]!;
+        const { container, target, bounds } = portals[i]!;
         const at = target.origin?.() ?? ZERO;
         const px = x + self.x - at.x;
         const py = y + self.y - at.y;
-        // The painted footprint: the extent `paint` gave the portal's frame —
-        // the target's size, or its content where the target is unbounded.
+        // The footprint the walk claims, and where it ends:
+        //
+        // - a layered target reports the bound the frames actually inked
+        //   (`bounds()`): once the mapped point is inside it, what is there is
+        //   the portal's frame — blank rows included — and the walk ends (an
+        //   empty chain is the portal's blank, nobody beneath it); outside it
+        //   the target's own frame shows again, so the walk falls through;
+        // - a frame that inked nothing (`null`) owns no cells at all;
+        // - a target that does not layer reports no bound: its frame replaces
+        //   the target wholesale, so the footprint is the extent `paint` gave
+        //   the frame — the target's size, or its content where the target is
+        //   unbounded.
+        const painted = bounds === undefined ? undefined : bounds();
+        if (painted === null) continue;
+        if (painted !== undefined) {
+          const inside =
+            px >= painted.left && py >= painted.top &&
+            px < painted.left + painted.width && py < painted.top + painted.height;
+          if (inside) return hitTest(container, px, py);
+          // Outside the inked bound the target's own frame is the pixel, so
+          // the frame decides beneath. A stretched box of the portal still
+          // covers such a cell and keeps its click where the frame under it
+          // has none — remembered as a fallback, decided after the frame.
+          const chain = hitTest(container, px, py);
+          if (stretched === null && topmostClickable(liveChain(chain)) !== null) stretched = chain;
+          continue;
+        }
         const { width, height } = target.size();
         const w = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
         const h = Number.isFinite(height) ? Math.max(0, Math.floor(height)) : contentHeight(container);
         if (px >= 0 && py >= 0 && px < w && py < h) return hitTest(container, px, py);
       }
+      // The frame beneath decides where it has a box of its own to click; only
+      // its dead cells give the stretched portal box back its click.
+      const frame = hitTest(this.host.container, x, y);
+      if (stretched === null || topmostClickable(liveChain(frame)) !== null) return frame;
+      return stretched;
     }
     return hitTest(this.host.container, x, y);
   }

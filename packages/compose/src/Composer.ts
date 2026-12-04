@@ -824,12 +824,16 @@ class ComposerImpl implements Composer {
     const target = result.surface;
     // Pixels decide: a click on a portal layer's own cells belongs to the tree
     // whose frame drew them — that tree's own mouse controller resolves its
-    // boxes there, in its own frame's coordinates. A backdrop event belongs to
-    // the claim as before, and cells no layer owns reach the surface's root as
-    // before.
+    // boxes there, in its own frame's coordinates. The layers of a region
+    // live on the ENTRY's own surface (`result.paint`) — the surface the
+    // pixels are painted into — which differs from the input target once
+    // content is portaled (an overlay whose input target is its opener's
+    // tree): a region's paint stack is its own, never its input target's. A
+    // backdrop event belongs to the claim as before, and cells no layer owns
+    // reach the surface's root as before.
     let receiver: ComposerSurface = target;
-    if (result.kind !== 'backdrop') {
-      const layer = target.portalLayerAt(result.local.x, result.local.y);
+    if (result.kind !== 'backdrop' && result.paint !== null) {
+      const layer = result.paint.surface.portalLayerAt(result.paint.local.x, result.paint.local.y);
       const from = layer?.from as ComposerSurface | undefined;
       if (from !== undefined && from !== target && typeof from.deliverKey === 'function') receiver = from;
     }
@@ -1173,7 +1177,7 @@ class ComposerSurface implements Surface {
    *  into this surface. Its frames layer above whatever else paints here (in
    *  draw order) and go away with `release()` — a portal that unmounts takes
    *  its frame with it (the stale-layer rule). */
-  attachLayer(from: Backend): { draw(buffer: Buffer): void; release(): void } {
+  attachLayer(from: Backend): { draw(buffer: Buffer): void; release(): void; bounds(): Rect | null } {
     const key = {};
     return {
       draw: (buffer: Buffer): void => {
@@ -1188,6 +1192,10 @@ class ComposerSurface implements Surface {
         this.recomposeLayers();
         this.composer.scheduleCompose();
       },
+      // The painted footprint the mouse walk reads: the bound of the frame
+      // last drawn through this slot — the same rule the composition clips
+      // by (painted cells, empties trimmed), and no rule besides.
+      bounds: (): Rect | null => this.layers.get(key)?.bounds ?? null,
     };
   }
 

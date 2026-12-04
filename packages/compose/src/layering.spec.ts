@@ -158,3 +158,168 @@ test('over one cell the later-drawn portal owns the click; ownership is cell by 
     composer.dispose();
   }
 });
+
+test('a click over an overlay goes to the tree whose pixels are on top there', async () => {
+  const outer = new TestBackend(30, 4);
+  const composer = createComposer(outer);
+  // The base tree opens the modal and fills it through a portal — so the
+  // overlay's input target is the base tree while the overlay surface itself
+  // owns the paint layers. A third tree's pixels land ON TOP of the modal's.
+  const base = composer.surface({ size: rect(0, 30) });
+  const deco = composer.surface({ size: rect(30, 4) });
+  const modal = composer.overlay({ opener: base, size: rect(5, 8, 1, 2) });
+  const clicks: string[] = [];
+
+  const baseRoot = await render(
+    createElement(Box, null,
+      createElement(Text, { onClick: () => clicks.push('modal') }, 'BASE'),
+      createElement(Portal, { target: modal }, createElement(Text, { onClick: () => clicks.push('modal') }, 'modal'))),
+    base,
+  );
+  await flushAsync(outer);
+  const decoRoot = await render(
+    createElement(Portal, { target: modal }, createElement(Text, { onClick: () => clicks.push('deco') }, 'deco')),
+    deco,
+  );
+
+  try {
+    await flushAsync(outer);
+    // (5, 1) is modal-local (0, 0): the deco tree's ink covers it (drawn
+    // later), so the click is ITS input target's — never the base tree's,
+    // whose modal pixel is underneath. (9, 1) is modal-local (4, 0): still
+    // the modal content of the base tree, which reaches it as its own portal.
+    outer.mouse('down', 5, 1);
+    outer.mouse('up', 5, 1);
+    await flush();
+    outer.mouse('down', 9, 1);
+    outer.mouse('up', 9, 1);
+    await flush();
+    expect(clicks).toEqual(['deco', 'modal']);
+  } finally {
+    decoRoot.unmount();
+    baseRoot.unmount();
+    composer.dispose();
+  }
+});
+
+test('a portal layer under the overlay never hijacks a click over it', async () => {
+  const outer = new TestBackend(30, 4);
+  const composer = createComposer(outer);
+  // A third tree paints ink into the BASE surface exactly where the modal
+  // covers the screen — its pixels are hidden, and the click over them belongs
+  // to the modal's content, not to the hidden layer.
+  const base = composer.surface({ size: rect(0, 30) });
+  const hidden = composer.surface({ size: rect(30, 4) });
+  const modal = composer.overlay({ opener: base, size: rect(5, 8, 1, 2) });
+  const clicks: string[] = [];
+
+  const hiddenRoot = await render(
+    createElement(Portal, { target: base },
+      createElement(Box, { paddingLeft: 5, paddingTop: 1 },
+        createElement(Text, { onClick: () => clicks.push('hidden') }, 'hid'))),
+    hidden,
+  );
+  await flushAsync(outer);
+  const baseRoot = await render(
+    createElement(Box, null,
+      createElement(Text, { onClick: () => clicks.push('modal') }, 'BASE'),
+      createElement(Portal, { target: modal }, createElement(Text, { onClick: () => clicks.push('modal') }, 'modal'))),
+    base,
+  );
+
+  try {
+    await flushAsync(outer);
+    // (5, 1) is where the hidden layer inked — and where the modal's pixel is.
+    outer.mouse('down', 5, 1);
+    outer.mouse('up', 5, 1);
+    await flush();
+    expect(clicks).toEqual(['modal']);
+  } finally {
+    baseRoot.unmount();
+    hiddenRoot.unmount();
+    composer.dispose();
+  }
+});
+
+test("a self-portal tree: the visible base stays clickable; the bound's blanks are the portal's", async () => {
+  const outer = new TestBackend(20, 4);
+  const composer = createComposer(outer);
+  // The DialogHost-migration shape: one tree paints the surface's base AND
+  // portaled content of its own over it.
+  const surface = composer.surface({ size: rect(0, 20) });
+  const clicks: string[] = [];
+
+  const root = await render(
+    createElement(Box, { flexDirection: 'column' },
+      createElement(Text, { onClick: () => clicks.push('base0') }, 'AAAAAAAA'),
+      createElement(Text, { onClick: () => clicks.push('base1') }, 'BBBBBBBB'),
+      createElement(Text, { onClick: () => clicks.push('base2') }, 'CCCCCCCC'),
+      createElement(Portal, { target: surface },
+        createElement(Box, { flexDirection: 'column' },
+          createElement(Text, { onClick: () => clicks.push('portal') }, 'PPP'),
+          createElement(Box, { height: 1 }),
+          createElement(Text, { onClick: () => clicks.push('portal') }, 'QQQ')))),
+    surface,
+  );
+
+  try {
+    await flushAsync(outer);
+    const rows = outer.lastFrame.split('\n');
+    expect(rows[0]).toBe('PPPAAAAA');
+    expect(rows[1]).toBe('   BBBBB');
+
+    // (0, 0): the portal's ink — the portal's handler.
+    outer.mouse('down', 0, 0);
+    outer.mouse('up', 0, 0);
+    await flush();
+    // (1, 1): a blank INSIDE the portal's inked bound — the portal's own
+    // blank row, nobody under it; the base pixel there is hidden.
+    outer.mouse('down', 1, 1);
+    outer.mouse('up', 1, 1);
+    await flush();
+    // (5, 1): outside the bound — the base IS the pixel there, and must be
+    // clickable (the footprint is what was painted, cell by cell, never the
+    // portal's whole layout extent).
+    outer.mouse('down', 5, 1);
+    outer.mouse('up', 5, 1);
+    await flush();
+    expect(clicks).toEqual(['portal', 'base1']);
+  } finally {
+    root.unmount();
+    composer.dispose();
+  }
+});
+
+test('a portal that unmounts takes its frame with it, and a re-portal stacks again', async () => {
+  const outer = new TestBackend(12, 4);
+  const composer = createComposer(outer);
+  const target = composer.surface({ size: rect(0, 12) });
+  const owner = composer.surface({ size: rect(20, 12) });
+
+  const targetRoot = await render(
+    createElement(Box, { flexDirection: 'column' },
+      createElement(Text, null, 'AAAAAAAAAAAA'),
+      createElement(Text, null, 'BBBBBBBBBBBB')),
+    target,
+  );
+  const ownerRoot = await render(createElement(Portal, { target }, createElement(Text, null, 'WWWW')), owner);
+  await flushAsync(outer);
+  expect(outer.lastFrame.split('\n')[0]).toBe('WWWWAAAAAAAA');
+
+  try {
+    // The owner TREE unmounts: the portal's frame goes with it — the layer's
+    // release comes from the portal's own teardown — and the base's row is
+    // whole again.
+    ownerRoot.unmount();
+    await flushAsync(outer);
+    expect(outer.lastFrame.split('\n')[0]).toBe('AAAAAAAAAAAA');
+
+    // A portal again: the layer stacks over the base as before.
+    await render(createElement(Portal, { target }, createElement(Text, null, 'ZZ')), owner);
+    await flushAsync(outer);
+    expect(outer.lastFrame.split('\n')[0]).toBe('ZZAAAAAAAAAA');
+  } finally {
+    targetRoot.unmount();
+    composer.dispose();
+  }
+});

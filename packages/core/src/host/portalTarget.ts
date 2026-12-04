@@ -1,6 +1,7 @@
 import type { Buffer } from '../cells.js';
 import type { Backend } from '../backend.js';
 import type { Container } from './host.js';
+import type { Rect } from './layout.js';
 
 /**
  * Where one `<Portal>` paints: the surface a subtree of one tree lays out and
@@ -46,15 +47,30 @@ export interface PortalTarget {
 export interface PortalPaintSlot {
   draw(buffer: Buffer): void;
   release(): void;
+  /**
+   * The bound of the frame last drawn — the rectangle it actually inked,
+   * empties trimmed (`null` for a frame with no ink at all). A layered target
+   * tracks it and the mouse walk reads it as the portal's painted footprint:
+   * outside it the target's own frame shows and takes the click, inside it the
+   * portal's rows are its own (blanks included). Absent on a slot that does
+   * not track it: the footprint is then the whole extent the frames paint at,
+   * which is what a single painter's frame means. Both footprints — this one
+   * and the composing layer's — are the same rule: what was painted.
+   */
+  bounds?(): Rect | null;
 }
 
 /**
  * One portal root as the mouse walk sees it: the container the portal's
  * children were laid out in, and the target that says where it sits on the
  * screen. The adapter fills these; `MouseController` maps pointer coordinates
- * through `target.origin()` to hit-test the portal contents.
+ * through `target.origin()` to hit-test the portal contents. `bounds` is the
+ * portal's painted footprint on the target (`PortalPaintSlot.bounds`, the
+ * layer this root's frames draw through); absent — a target that does not
+ * layer — the footprint is the whole extent, as a single painter's frame is.
  */
 export interface PortalSurfaceHit {
   container: Container;
   target: PortalTarget;
+  bounds?: () => Rect | null;
 }
