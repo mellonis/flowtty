@@ -498,3 +498,16 @@ outer.dispose();      // the terminal is the app's to restore
 
 `composer.dispose()` is idempotent. Surfaces disposed after it are already
 quiet: their writes are no-ops and their roots' later unmount does not throw.
+
+### Quitting
+
+`useApp().exit()` is **per root**: it unmounts the tree the handler lives in and
+disposes that root's surface — on a composed screen one region simply goes
+away, while every other root keeps running. That is what a single-render app
+calls "quit", and it is the wrong shape for a composed one.
+
+A multi-root app quits from the host, not from inside a tree: keep a quit
+promise beside the composer (a key rule resolves it), await it, then unmount
+every root and dispose the composer and the outer backend — the cleanup above,
+in one place. Roots stay individually disposable for their own lifecycle (a
+window closing), and `exit()` remains the way such a leaf says "I am done".
