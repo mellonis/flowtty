@@ -13,6 +13,7 @@ import {
   selectionSegments,
   selectionText,
   type CapturedScopes,
+  type PortalPaintSlot,
   type SelectionRange,
   type SelectionScope,
   type SelectionSegment,
@@ -44,6 +45,12 @@ export interface Surface extends Backend {
   readonly id: number;
   /** Where the region's (0, 0) sits on the composed screen. */
   origin(): { x: number; y: number };
+  /**
+   * The `PortalTarget` seam: a composed surface is a portal target (the
+   * adapter types it so), one paint slot per tree that portals in. A released
+   * slot is dead for good — a late `draw` is dropped.
+   */
+  attachLayer?(from: Backend): PortalPaintSlot;
   /**
    * Move a rect surface's region; the root re-lays out at the new size.
    *
@@ -127,12 +134,6 @@ export interface Composer {
  * paint order and input routing both read it, and a claim/inert decision is
  * derived from it, never stored beside it.
  */
-// The leave key the composer synthesizes: the same key a backend sends when
-// the pointer leaves the window ('mouseleave', no coordinates). Hover lives in
-// each tree's own mouse controller, so the only channel to end it is the
-// tree's key stream — bookkeeping, not an app interaction.
-const POINTER_LEAVE: Key = { name: 'mouseleave', sequence: '', ctrl: false, meta: false, shift: false };
-
 interface Entry {
   readonly surface: ComposerSurface;
   /**
@@ -174,10 +175,34 @@ const EMPTY_SCRIM_BUFFER = new Buffer(0, 0);
 // always composes at the bottom, whatever the draw order says.
 const BASE_LAYER: object = {};
 
+// The leave key the composer synthesizes: the same key a backend sends when
+// the pointer leaves the window ('mouseleave', no coordinates). Hover lives in
+// each tree's own mouse controller, so the only channel to end it is the
+// tree's key stream — bookkeeping, not an app interaction.
+const POINTER_LEAVE: Key = { name: 'mouseleave', sequence: '', ctrl: false, meta: false, shift: false };
+
+// What the pointer hand-off needs of a tree: its key stream — what every
+// composed surface answers. A layer's painter is typed to that same seam and
+// no wider: `deliverKey` / `origin` are read live where the seam's `Backend`
+// cannot promise them, never assumed.
+type KeyStream = Pick<ComposerSurface, 'deliverKey' | 'origin'>;
+type Painter = Backend & Partial<KeyStream>;
+type PointerHolder = Backend & KeyStream;
+
+// A painter that is a composed tree's own surface answers the pointer in its
+// key stream; any other backend through the seam cannot, and is left alone.
+function isKeyStream(from: Painter): from is PointerHolder {
+  return from.deliverKey !== undefined && from.origin !== undefined;
+}
+
 /** One paint layer of a surface: a frame and the tree (`from`) that drew it —
- *  the base layer's is undefined (the surface's own root). */
-interface SurfaceLayer extends ContentLayer {
-  from?: Backend;
+ *  the base layer's is undefined (the surface's own root). Its inked bound is
+ *  computed on first read and cached per frame — only the layering path ever
+ *  asks, so a single painter never pays the frame scan. */
+interface SurfaceLayer {
+  frame: Buffer;
+  from?: Painter;
+  bounds?: Rect | null;
 }
 
 interface ResolvedOptions {
@@ -229,7 +254,7 @@ class ComposerImpl implements Composer {
    */
   private lastConsumedChord: { signature: string; at: number } | null = null;
   /** The surface the pointer was last routed to, for a coordinate-less mouseleave. */
-  private lastPointerTarget: ComposerSurface | null = null;
+  private lastPointerTarget: PointerHolder | null = null;
   /**
    * Selection geometry each surface reported after paint, in that surface's
    * own frame coordinates. The composer owns the one selection over the
@@ -385,7 +410,7 @@ class ComposerImpl implements Composer {
    * other than the holder — or to nobody — is the holder's leave first, its
    * `mouseleave` before anything reaches the new one.
    */
-  private handOffPointerHover(holder: ComposerSurface | null): void {
+  private handOffPointerHover(holder: PointerHolder | null): void {
     const previous = this.lastPointerTarget;
     if (previous === holder) return;
     this.lastPointerTarget = holder;
@@ -395,7 +420,7 @@ class ComposerImpl implements Composer {
   /** Whether pointer delivery can reach this surface right now: it owns or
    *  hears an entry at or above the active claim. Everything strictly below a
    *  claim is inert by withheld delivery. */
-  private pointerHears(target: ComposerSurface): boolean {
+  private pointerHears(target: PointerHolder): boolean {
     const claimIndex = this.activeClaimIndex();
     const floor = claimIndex === -1 ? 0 : claimIndex;
     for (let i = floor; i < this.entries.length; i++) {
@@ -831,11 +856,11 @@ class ComposerImpl implements Composer {
     // tree): a region's paint stack is its own, never its input target's. A
     // backdrop event belongs to the claim as before, and cells no layer owns
     // reach the surface's root as before.
-    let receiver: ComposerSurface = target;
+    let receiver: ComposerSurface | PointerHolder = target;
     if (result.kind !== 'backdrop' && result.paint !== null) {
       const layer = result.paint.surface.portalLayerAt(result.paint.local.x, result.paint.local.y);
-      const from = layer?.from as ComposerSurface | undefined;
-      if (from !== undefined && from !== target && typeof from.deliverKey === 'function') receiver = from;
+      const from = layer?.from;
+      if (from !== undefined && from !== target && isKeyStream(from)) receiver = from;
     }
     // A motion whose owner differs from the tree that held the pointer pays
     // that tree its leave first — one hover owner at a time.
@@ -1167,7 +1192,7 @@ class ComposerSurface implements Surface {
    */
   draw(buffer: Buffer): void {
     if (!this.alive) return;
-    this.layers.set(BASE_LAYER, { frame: buffer, bounds: contentBounds(buffer) });
+    this.layers.set(BASE_LAYER, { frame: buffer });
     this.recomposeLayers();
     if (this.kind === 'fit') this.observeFit(this.buffer ?? buffer);
     this.composer.scheduleCompose();
@@ -1177,17 +1202,21 @@ class ComposerSurface implements Surface {
    *  into this surface. Its frames layer above whatever else paints here (in
    *  draw order) and go away with `release()` — a portal that unmounts takes
    *  its frame with it (the stale-layer rule). */
-  attachLayer(from: Backend): { draw(buffer: Buffer): void; release(): void; bounds(): Rect | null } {
+  attachLayer(from: Backend): PortalPaintSlot {
     const key = {};
+    let released = false;
     return {
       draw: (buffer: Buffer): void => {
-        if (!this.alive) return;
-        this.layers.set(key, { frame: buffer, from, bounds: contentBounds(buffer) });
+        // A released slot is dead for good: a draw a dying adapter still had
+        // in flight is dropped, never composited (the seam's own contract).
+        if (!this.alive || released) return;
+        this.layers.set(key, { frame: buffer, from });
         this.recomposeLayers();
         if (this.kind === 'fit') this.observeFit(this.buffer ?? buffer);
         this.composer.scheduleCompose();
       },
       release: (): void => {
+        released = true;
         if (!this.layers.delete(key)) return;
         this.recomposeLayers();
         this.composer.scheduleCompose();
@@ -1195,7 +1224,10 @@ class ComposerSurface implements Surface {
       // The painted footprint the mouse walk reads: the bound of the frame
       // last drawn through this slot — the same rule the composition clips
       // by (painted cells, empties trimmed), and no rule besides.
-      bounds: (): Rect | null => this.layers.get(key)?.bounds ?? null,
+      bounds: (): Rect | null => {
+        const layer = this.layers.get(key);
+        return layer === undefined ? null : this.layerBounds(layer);
+      },
     };
   }
 
@@ -1209,7 +1241,7 @@ class ComposerSurface implements Surface {
     for (let i = layers.length - 1; i >= 0; i--) {
       const [key, layer] = layers[i]!;
       if (key === BASE_LAYER) continue;
-      const bounds = layer.bounds;
+      const bounds = this.layerBounds(layer);
       if (bounds === null) continue;
       if (x >= bounds.left && x < bounds.left + bounds.width && y >= bounds.top && y < bounds.top + bounds.height) {
         return layer;
@@ -1220,7 +1252,7 @@ class ComposerSurface implements Surface {
 
   /** Recompose the frame from the layers: the base first, every portal above
    *  it in draw order. One layer stays byte-identical — the single-painter
-   *  path is untouched. */
+   *  path is untouched, scan and all. */
   private recomposeLayers(): void {
     const layers: SurfaceLayer[] = [];
     const base = this.layers.get(BASE_LAYER);
@@ -1237,7 +1269,15 @@ class ComposerSurface implements Surface {
       width = Math.max(width, frame.width);
       height = Math.max(height, frame.height);
     }
-    this.buffer = composeLayers(width, height, layers);
+    const stack: ContentLayer[] = layers.map((layer) => ({ frame: layer.frame, bounds: this.layerBounds(layer) }));
+    this.buffer = composeLayers(width, height, stack);
+  }
+
+  // The layer's inked bound, computed once per frame (a draw replaces the
+  // layer entry, so the cache lives exactly as long as its frame does).
+  private layerBounds(layer: SurfaceLayer): Rect | null {
+    if (layer.bounds === undefined) layer.bounds = contentBounds(layer.frame);
+    return layer.bounds;
   }
 
   onKey(handler: (key: Key) => unknown): () => void {

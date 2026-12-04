@@ -258,3 +258,30 @@ test("a portal's unmount leaves the registry balanced", async () => {
   expect(target.frames).toHaveLength(framesAtLast);
   r.unmount();
 });
+
+test("two portals of one tree into one target are one root: both land, neither replaces the other", async () => {
+  const backend = new TestBackend(20, 4);
+  const target = new SurfaceTarget(12, 3);
+  const r = await render(
+    <Box>
+      <Portal target={target}>
+        <Text>AAAA</Text>
+      </Portal>
+      <Portal target={target}>
+        <Box paddingTop={2}>
+          <Text>BBBB</Text>
+        </Box>
+      </Portal>
+    </Box>,
+    backend,
+  );
+  await flushAsync(backend);
+  // One container per target: the two subtrees share ONE portal root and both
+  // land in its frame — a second `<Portal>` names the same root, so it can
+  // never replace the first one's content (the layer identity a composing
+  // target keeps is per tree × target).
+  const rows = target.frames[target.frames.length - 1]!.toString().split('\n');
+  expect(rows[0]).toContain('AAAA');
+  expect(rows[2]).toContain('BBBB');
+  r.unmount();
+});

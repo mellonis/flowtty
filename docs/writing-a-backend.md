@@ -69,6 +69,16 @@ Only `size` and `draw` are required; everything else is feature-detected.
   portaled overlay with no render root of its own still belongs to the tree
   that opened it. Every ordinary backend omits it, so the single-root path
   never sees the call.
+- **`PortalTarget.attachLayer`** is the portal seam, on the surface a
+  `<Portal>` names rather than on the `Backend` (see
+  [Composing](composing.md), the portal frame rule). Every
+  `PortalPaintSlot` (the type `@flowtty/core/host` exports) is one layer per
+  tree that portals into the target: its `draw` receives that tree's frames,
+  `release` takes the layer off again (a portal that unmounts takes its frame
+  with it), and `bounds` reports the bound the last frame actually inked — the
+  footprint both the composition and the mouse walk read. A target that omits
+  `attachLayer` is a single painter: `draw` is the whole contract and one frame
+  replaces the last.
 - **`isFocused` / `onFocusChange`** let a composing layer tell a tree that the
   keyboard left it. The surface reports where its one routing authority would
   deliver a key right now — the active claim's surface while a claim is up,

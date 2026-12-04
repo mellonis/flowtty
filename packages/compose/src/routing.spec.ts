@@ -739,3 +739,43 @@ describe('the break-glass chord, hardened', () => {
     }
   });
 });
+
+describe('hover ownership, drag edition', () => {
+  test('a drag crossing into another tree does not move the hover; the next move does', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 10, height: 4 } } });
+    const right = composer.surface({ size: { kind: 'rect', rect: { left: 10, top: 0, width: 10, height: 4 } } });
+    const events: string[] = [];
+    const billed = (label: string) => ({
+      onClick: () => {},
+      onHoverChange: (hovered: boolean) => events.push(`${label}:${hovered}`),
+    });
+    const leftRoot = await render(createElement(Box, null, createElement(Text, billed('left'), 'LEFT')), left);
+    const rightRoot = await render(createElement(Box, null, createElement(Text, billed('right'), 'RIGHT')), right);
+
+    try {
+      await flushAsync(outer);
+      outer.mouse('move', 2, 0);
+      await flush();
+      // A drag does NOT move the hover — the single-tree rule
+      // (core/host/mouse.spec) held across the split: the drag events reach
+      // `right`, but the hover stays on `left` until the pointer actually
+      // moves there.
+      outer.mouse('down', 9, 0);
+      outer.mouse('drag', 12, 0);
+      outer.mouse('up', 12, 0);
+      await flush();
+      expect(events).toEqual(['left:true']);
+
+      // The move is what hands it off.
+      outer.mouse('move', 12, 0);
+      await flush();
+      expect(events).toEqual(['left:true', 'left:false', 'right:true']);
+    } finally {
+      rightRoot.unmount();
+      leftRoot.unmount();
+      composer.dispose();
+    }
+  });
+});

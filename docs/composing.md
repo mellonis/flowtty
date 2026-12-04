@@ -210,13 +210,14 @@ coordinate space. It may chain through the ancestry inside that root's tree; it
 never reaches a neighbouring region.
 
 **Hover follows the pointer too.** One tree holds the pointer at a time, as a
-browser's hover lives on one element: a motion reaching a tree other than the
-holder hands the hover off — the outgoing tree hears `mouseleave` first (its
-`useInput` subscribers see it; for a composed tree `mouseleave` means the
-pointer left *this tree's territory*, not the whole screen). A claim activation
-pays that same leave to the tree it makes inert, since nothing could reach it
-afterwards; elsewhere a bare press or wheel never moves the hover — only the
-pointer does.
+browser's hover lives on one element: a hover-move (`mousemove`) reaching a
+tree other than the holder hands the hover off — the outgoing tree hears
+`mouseleave` first (its `useInput` subscribers see it; for a composed tree
+`mouseleave` means the pointer left *this tree's territory*, not the whole
+screen). A claim activation pays that same leave to the tree it makes inert,
+since nothing could reach it afterwards. A press, wheel or drag never moves
+the hover — the core rule "a drag does not move the hover" holds across trees
+too.
 
 **The backdrop closes the pointer axis.** A pointer event on territory that is
 not any region of the top claim — the scrim, or anything below the claim — goes

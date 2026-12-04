@@ -174,7 +174,7 @@ export function contentBounds(frame: Buffer): Rect | null {
   for (let y = 0; y < frame.height; y++) {
     for (let x = 0; x < frame.width; x++) {
       const cell = frame.get(x, y);
-      if (cell.char === ' ' && Object.keys(cell.style).length === 0) continue;
+      if (cell.char === ' ' && styleIsEmpty(cell.style)) continue;
       if (x < left) left = x;
       if (x > right) right = x;
       if (y < top) top = y;
@@ -183,4 +183,13 @@ export function contentBounds(frame: Buffer): Rect | null {
   }
   if (right < 0) return null;
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+// A plain blank is the common case and must not allocate to say so — this runs
+// per cell.
+function styleIsEmpty(style: Style): boolean {
+  for (const key in style) {
+    if (Object.prototype.hasOwnProperty.call(style, key)) return false;
+  }
+  return true;
 }

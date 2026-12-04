@@ -3,7 +3,7 @@
 // follow-up design chose: pixels decide).
 import { createElement } from 'react';
 import { expect, test } from 'vitest';
-import type { Key } from '@flowtty/core';
+import { Buffer, type Backend, type Key } from '@flowtty/core';
 import { TestBackend, flush, flushAsync } from '@flowtty/core/testing';
 import { Box, Portal, Text, render } from '@flowtty/react';
 import { createComposer } from './index.js';
@@ -319,6 +319,42 @@ test('a portal that unmounts takes its frame with it, and a re-portal stacks aga
     await flushAsync(outer);
     expect(outer.lastFrame.split('\n')[0]).toBe('ZZAAAAAAAAAA');
   } finally {
+    targetRoot.unmount();
+    composer.dispose();
+  }
+});
+
+test('a released slot is dead for good: a late draw cannot resurrect its layer', async () => {
+  const outer = new TestBackend(12, 2);
+  const composer = createComposer(outer);
+  const target = composer.surface({ size: rect(0, 12) });
+  const stub: Backend = { size: () => ({ width: 12, height: 2 }), draw: () => {} };
+
+  const targetRoot = await render(createElement(Text, null, 'AAAAAAAAAAAA'), target);
+  const slot = target.attachLayer!(stub);
+  const frame = (char: string): Buffer => {
+    const buffer = new Buffer(12, 2);
+    buffer.set(0, 0, char);
+    return buffer;
+  };
+
+  try {
+    await flushAsync(outer);
+    slot.draw(frame('W'));
+    await flushAsync(outer);
+    expect(outer.lastFrame.split('\n')[0]).toBe('WAAAAAAAAAAA');
+
+    slot.release();
+    await flushAsync(outer);
+    expect(outer.lastFrame.split('\n')[0]).toBe('AAAAAAAAAAAA');
+
+    // The seam's own contract: a released slot holds no layer — the draw a
+    // dying adapter might still have in flight is dropped, not composited.
+    slot.draw(frame('Z'));
+    await flushAsync(outer);
+    expect(outer.lastFrame.split('\n')[0]).toBe('AAAAAAAAAAAA');
+  } finally {
+    slot.release();
     targetRoot.unmount();
     composer.dispose();
   }
