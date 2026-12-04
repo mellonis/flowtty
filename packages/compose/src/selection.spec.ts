@@ -474,4 +474,41 @@ describe('composed selection', () => {
       composer.dispose();
     }
   });
+
+  test("a claim's own region keeps the copy inside it (the guard's complement)", async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 4 } } });
+    const baseRoot = await render(
+      createElement(Listening, null, createElement(Text, null, 'BASE')),
+      base,
+      { selection: false },
+    );
+    const modal = composer.overlay({
+      opener: base,
+      claim: true,
+      size: { kind: 'rect', rect: { left: 5, top: 1, width: 10, height: 2 } },
+    });
+    const seen: { name: string; backdrop: boolean | undefined }[] = [];
+    const modalRoot = await render(createElement(ClaimProbe, { seen }), modal, { selection: false });
+
+    try {
+      await flushAsync(outer);
+      // The other half of the guard: a drag INSIDE the claim's own region is an
+      // ordinary selection of its own pixels — live axis (the cells highlight),
+      // real copy, and the keys are region events, not backdrop ones.
+      drag(outer, [5, 1], [9, 1]);
+      await flush();
+      expect(outer.clipboard).toEqual(['MODAL']);
+      expect(seen).toEqual([
+        { name: 'mousedown', backdrop: undefined },
+        { name: 'mousedrag', backdrop: undefined },
+        { name: 'mouseup', backdrop: undefined },
+      ]);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
 });

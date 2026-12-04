@@ -112,3 +112,49 @@ test('a click on portaled pixels reaches the owner tree, an uncovered cell the t
     composer.dispose();
   }
 });
+
+test('over one cell the later-drawn portal owns the click; ownership is cell by cell', async () => {
+  const outer = new TestBackend(30, 4);
+  const composer = createComposer(outer);
+  // The target owns screen columns 12–23; both owners' own regions sit aside
+  // at (0, 0), so a delegated click's coordinates (screen minus the owner's
+  // origin) are simply the screen's.
+  const target = composer.surface({ size: rect(12, 12) });
+  const ownerA = composer.surface({ size: rect(0, 8) });
+  const ownerB = composer.surface({ size: rect(0, 8) });
+  const clicks: string[] = [];
+  const onClick = (label: string) => (key: Key) => clicks.push(`${label}@${key.x},${key.y}`);
+
+  const targetRoot = await render(
+    createElement(Text, { onClick: onClick('base') }, 'BBBBBBBBBBBB'),
+    target,
+  );
+  const treeA = await render(
+    createElement(Portal, { target }, createElement(Text, { onClick: onClick('A') }, 'AAAA')),
+    ownerA,
+  );
+  await flushAsync(outer);
+  const treeB = await render(
+    createElement(Portal, { target }, createElement(Text, { onClick: onClick('B') }, 'BB')),
+    ownerB,
+  );
+
+  try {
+    await flushAsync(outer);
+    // (12, 0) is target-local (0, 0): the tie cell both portals ink — the
+    // later draw (B) owns it, tie-breaking by draw order only. (14, 0) is
+    // local (2, 0): B stops at two cells, so A's own ink owns it. (18, 0) is
+    // local (6, 0): no portal inks it, so it is the base root's.
+    for (const [x, y] of [[12, 0], [14, 0], [18, 0]]) {
+      outer.mouse('down', x, y);
+      outer.mouse('up', x, y);
+      await flush();
+    }
+    expect(clicks).toEqual(['B@12,0', 'A@14,0', 'base@6,0']);
+  } finally {
+    treeB.unmount();
+    treeA.unmount();
+    targetRoot.unmount();
+    composer.dispose();
+  }
+});

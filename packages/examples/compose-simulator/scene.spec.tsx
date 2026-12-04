@@ -28,7 +28,8 @@ interface Harness {
 async function mount(): Promise<Harness> {
   const outer = new TestBackend(WIDTH, HEIGHT);
   const composer = createComposer(outer);
-  const toasts = createToastStore(6);
+  // The scene's own default limit — the one value the app and the tests share.
+  const toasts = createToastStore();
   const sim = await mountSimulator(composer, outer, toasts);
   await flushAsync(outer);
   return { outer, composer, sim, toasts };
@@ -326,6 +327,34 @@ test('the keyboard focus moves the title band and the caret with Tab', async () 
     expect(h.outer.lastBuffer!.get(0, 0).style.bg).toBeUndefined();
     expect(h.outer.lastBuffer!.get(RIGHT.left, 0).style.bg).toBe('blue');
     expect(regionHasInverse(h.outer.lastBuffer!, RIGHT)).toBe(true);
+  } finally {
+    h.sim.dispose();
+  }
+});
+
+test("the Select at the left zone's bottom edge opens its popup above the trigger", async () => {
+  const h = await mount();
+  try {
+    // The pagination Select is the left zone's LAST row: its popup has no room
+    // below and flips above the trigger — fully on the composed screen, not
+    // clipped by the region's bottom edge.
+    h.outer.mouse('down', 2, HEIGHT - 1);
+    h.outer.mouse('up', 2, HEIGHT - 1);
+    await flushAsync(h.outer);
+
+    for (const label of ['20 rows', '50 rows']) {
+      const at = findText(h.outer, label);
+      expect(at, label).not.toBeNull();
+      expect(at!.y).toBeLessThan(HEIGHT - 1);
+    }
+    // The trigger stays the last row, still showing the current value.
+    expect(h.outer.lastFrame.split('\n')[HEIGHT - 1]).toContain('10 rows');
+
+    // Escape closes the popup; the pagin size is unchanged (nothing picked).
+    h.outer.press({ name: 'escape' });
+    await flushAsync(h.outer);
+    expect(findText(h.outer, '20 rows')).toBeNull();
+    expect(h.outer.lastFrame.split('\n')[HEIGHT - 1]).toContain('10 rows');
   } finally {
     h.sim.dispose();
   }

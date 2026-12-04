@@ -649,3 +649,93 @@ describe('hover ownership', () => {
     }
   });
 });
+
+describe('the break-glass chord, hardened', () => {
+  test('breakGlass: false leaves every chord to the claim', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer, { breakGlass: false });
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(
+      createElement(Probe, { label: 'MODAL', seen: modalKeys, consume: () => true }),
+      overlay,
+    );
+
+    try {
+      await flushAsync(outer);
+      // No escape hatch: the option turns the chord pairing off entirely, so
+      // the ninth press is the claim's exactly like the first.
+      for (let i = 0; i < 9; i++) expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      expect(modalKeys.filter((key) => key.ctrl && key.name === 'c')).toHaveLength(9);
+      expect(baseKeys).toEqual([]);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('a chord pair outside the window does not release the claim', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer, { breakGlassMs: 5 });
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(
+      createElement(Probe, { label: 'MODAL', seen: modalKeys, consume: () => true }),
+      overlay,
+    );
+
+    try {
+      await flushAsync(outer);
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      // The window is one short pair: let it expire before the second press.
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      // Still claimed: the pair timed out, so each press only armed again —
+      // an unconsumed key is still impossible below the claim.
+      outer.press({ name: 'q' });
+      expect(baseKeys).toEqual([]);
+      expect(names(modalKeys)).toEqual(['c', 'c', 'q']);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('releasing the claim is not closing the overlay', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(
+      createElement(Probe, { label: 'MODAL', seen: modalKeys, consume: () => true }),
+      overlay,
+    );
+
+    try {
+      await flushAsync(outer);
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      // The release stops the claim and that is ALL it does: the entry stays
+      // on the stack, painted — closing is a separate act of the owner.
+      expect(outer.lastFrame.split('\n')[0]!.startsWith('MODAL')).toBe(true);
+      overlay.close();
+      await flushAsync(outer);
+      expect(outer.lastFrame).not.toContain('MODAL');
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+});
