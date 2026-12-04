@@ -26,7 +26,8 @@ export interface ComposerOptions {
   /**
    * Release the keyboard claim when the same control chord (Ctrl/Meta, never a
    * typed character) is consumed twice in quick succession, so a surface that
-   * swallows everything cannot trap the terminal. On by default.
+   * swallows everything cannot trap the terminal. The pair must be
+   * uninterrupted: any other consumed key clears the window. On by default.
    */
   breakGlass?: boolean;
   /** The window for the break-glass chord, in milliseconds. Default 400. */

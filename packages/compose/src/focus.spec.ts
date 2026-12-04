@@ -1,0 +1,313 @@
+import { createElement, useState } from 'react';
+import { describe, expect, test } from 'vitest';
+import { Box, FocusGroup, TextInput, render } from '@flowtty/react';
+import { TestBackend, flush, flushAsync } from '@flowtty/core/testing';
+import { createComposer } from './index.js';
+
+// A controlled field that records every value it is edited to. The ledger is
+// how these tests tell WHICH tree (and which field) a keystroke reached —
+// there is no second focus source to read instead.
+function LoggedField({ log, index }: { log: string[]; index: number }) {
+  const [value, setValue] = useState('');
+  return createElement(TextInput, {
+    value,
+    width: 8,
+    onChange: (next: string) => {
+      log[index] = next;
+      setValue(next);
+    },
+  });
+}
+
+// A region's tree: two fields in one FocusGroup, stacked so a frame shows both.
+// `loopFocus: false` is the tree's edge saying "Tab at my bounds is not mine" —
+// the composer's ring picks it up from there.
+function Fields({ log, loopFocus = true }: { log: string[]; loopFocus?: boolean }) {
+  return createElement(
+    Box,
+    { flexDirection: 'column' },
+    createElement(
+      FocusGroup,
+      { loopFocus },
+      createElement(LoggedField, { log, index: 0 }),
+      createElement(LoggedField, { log, index: 1 }),
+    ),
+  );
+}
+
+// One field: a FocusGroup with a single id bails on Tab (`ids.length < 2`), so
+// every Tab in that tree reaches the composer unconsumed — the cleanest probe
+// of the ring itself.
+function OneField({ log }: { log: string[] }) {
+  return createElement(
+    Box,
+    { flexDirection: 'column' },
+    createElement(FocusGroup, { loopFocus: false }, createElement(LoggedField, { log, index: 0 })),
+  );
+}
+
+const rect = (left: number, width: number) =>
+  ({ kind: 'rect' as const, rect: { left, top: 0, width, height: 4 } });
+const full = { kind: 'rect' as const, rect: { left: 0, top: 0, width: 40, height: 4 } };
+const fit = { kind: 'fit' as const };
+
+describe('focus ring', () => {
+  test("Tab at one region's edge moves focus to the next region", async () => {
+    const outer = new TestBackend(40, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 20) });
+    const right = composer.surface({ size: rect(20, 20) });
+    const leftLog: string[] = [];
+    const rightLog: string[] = [];
+
+    const leftRoot = await render(createElement(Fields, { log: leftLog, loopFocus: false }), left);
+    const rightRoot = await render(createElement(Fields, { log: rightLog, loopFocus: false }), right);
+
+    try {
+      await flushAsync(outer);
+      expect(composer.focused).toBe(left);
+
+      // Inside the region's own tree Tab is still the group's: focus moves to
+      // the second field and the key is consumed there.
+      expect(outer.press({ name: 'tab' })).toBe(true);
+      await flush();
+      expect(outer.press({ name: 'a' })).toBe(true);
+      await flush();
+      expect(leftLog[1]).toBe('a');
+
+      // At the last field the group leaves Tab unconsumed; the ring rotates
+      // `focused` to the next entry, and typing lands in the neighbour's field.
+      expect(outer.press({ name: 'tab' })).toBe(true);
+      await flush();
+      expect(composer.focused).toBe(right);
+
+      expect(outer.press({ name: 'x' })).toBe(true);
+      await flush();
+      expect(rightLog[0]).toBe('x');
+      expect(rightLog[1]).toBeUndefined();
+
+      // Shift-Tab at the neighbour's first field walks the ring backwards.
+      // The left tree's group remembers where the ring left it (its last field).
+      expect(outer.press({ name: 'tab', shift: true })).toBe(true);
+      await flush();
+      expect(composer.focused).toBe(left);
+      expect(outer.press({ name: 'b' })).toBe(true);
+      await flush();
+
+      // The left field keeps what was typed before the ring left it, plus this.
+      expect(leftLog[1]).toBe('ab');
+      expect(leftLog[0]).toBeUndefined();
+      expect(rightLog[0]).toBe('x');
+    } finally {
+      rightRoot.unmount();
+      leftRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('a claim confines Tab to its entry', async () => {
+    const outer = new TestBackend(40, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 20) });
+    const right = composer.surface({ size: rect(20, 20) });
+    const leftLog: string[] = [];
+    const rightLog: string[] = [];
+    const modalLog: string[] = [];
+
+    const leftRoot = await render(createElement(Fields, { log: leftLog, loopFocus: false }), left);
+    const rightRoot = await render(createElement(Fields, { log: rightLog, loopFocus: false }), right);
+    const modal = composer.overlay({ opener: left, claim: true, size: full });
+    const modalRoot = await render(createElement(Fields, { log: modalLog, loopFocus: false }), modal);
+
+    try {
+      await flushAsync(outer);
+      composer.focus(modal);
+      expect(composer.focused).toBe(modal);
+
+      // Tab moves inside the claiming tree ...
+      expect(outer.press({ name: 'tab' })).toBe(true);
+      await flush();
+      // ... and at that tree's edge the composer must not walk out of the
+      // claim: everything below is inert, so there is no next entry to visit.
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(modal);
+
+      expect(outer.press({ name: 'z' })).toBe(true);
+      await flush();
+      expect(modalLog[1]).toBe('z');
+      expect(modalLog[0]).toBeUndefined();
+      // The inert regions never heard the escape attempt or the typing.
+      expect(leftLog).toEqual([]);
+      expect(rightLog).toEqual([]);
+    } finally {
+      modalRoot.unmount();
+      rightRoot.unmount();
+      leftRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('an inert region is skipped by the ring', async () => {
+    const outer = new TestBackend(30, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 10) });
+    const mid = composer.surface({ size: rect(10, 10) });
+    const right = composer.surface({ size: rect(20, 10) });
+    const leftLog: string[] = [];
+    const midLog: string[] = [];
+    const rightLog: string[] = [];
+    const modalLog: string[] = [];
+
+    const leftRoot = await render(createElement(OneField, { log: leftLog }), left);
+    const midRoot = await render(createElement(OneField, { log: midLog }), mid);
+    const rightRoot = await render(createElement(OneField, { log: rightLog }), right);
+
+    let modalRoot: { unmount(): void } | undefined;
+
+    try {
+      await flushAsync(outer);
+      // Unclaimed, the ring visits every entry in order.
+      expect(composer.focused).toBe(left);
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(mid);
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(right);
+      outer.press({ name: 'm' });
+      await flush();
+      expect(rightLog[0]).toBe('m');
+
+      // A claim opened from the middle region makes every region below it
+      // inert. Tab no longer visits them — the ring's only candidate is the
+      // claim's entry.
+      const modal = composer.overlay({ opener: mid, claim: true, size: full });
+      modalRoot = await render(createElement(OneField, { log: modalLog }), modal);
+      await flushAsync(outer);
+      composer.focus(modal);
+      expect(composer.focused).toBe(modal);
+
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(modal);
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(modal);
+      outer.press({ name: 'k' });
+      await flush();
+      expect(modalLog[0]).toBe('k');
+      // None of the inert regions heard the escape attempts or the typing.
+      expect(leftLog).toEqual([]);
+      expect(midLog).toEqual([]);
+      expect(rightLog[0]).toBe('m');
+
+      // Closing the claim restores focus to its opener and the ring resumes
+      // at that entry: the region the claim covered, then its neighbour.
+      modal.close();
+      await flushAsync(outer);
+      expect(composer.focused).toBe(mid);
+      outer.press({ name: 'tab' });
+      await flush();
+      expect(composer.focused).toBe(right);
+      outer.press({ name: 'r' });
+      await flush();
+      expect(rightLog[0]).toBe('mr');
+    } finally {
+      modalRoot?.unmount();
+      rightRoot.unmount();
+      midRoot.unmount();
+      leftRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('focus returns to the opener when the overlay closes', async () => {
+    const outer = new TestBackend(40, 4);
+    const composer = createComposer(outer);
+    const left = composer.surface({ size: rect(0, 20) });
+    const right = composer.surface({ size: rect(20, 20) });
+    const leftLog: string[] = [];
+    const rightLog: string[] = [];
+    const modalLog: string[] = [];
+
+    const leftRoot = await render(createElement(Fields, { log: leftLog, loopFocus: false }), left);
+    const rightRoot = await render(createElement(Fields, { log: rightLog, loopFocus: false }), right);
+    // Opened from the RIGHT region while focus was in the LEFT one: returning
+    // to the opener must be observable, not "wherever focus happened to be".
+    const modal = composer.overlay({ opener: right, claim: true, size: full });
+    const modalRoot = await render(createElement(Fields, { log: modalLog, loopFocus: false }), modal);
+
+    try {
+      await flushAsync(outer);
+      expect(composer.focused).toBe(left);
+      composer.focus(modal);
+      expect(composer.focused).toBe(modal);
+
+      outer.press({ name: 'tab' });
+      await flush();
+      outer.press({ name: 'w' });
+      await flush();
+      expect(modalLog[1]).toBe('w');
+
+      modal.close();
+      await flushAsync(outer);
+
+      // The opener — the right region — owns focus again, not the left region
+      // that held it before the overlay opened.
+      expect(composer.focused).toBe(right);
+      outer.press({ name: 'q' });
+      await flush();
+      expect(rightLog[0]).toBe('q');
+      expect(leftLog[0]).toBeUndefined();
+      expect(leftLog[1]).toBeUndefined();
+    } finally {
+      modalRoot.unmount();
+      rightRoot.unmount();
+      leftRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  // The getter is total for the ring: an empty stack has nothing to focus, so
+  // it says so rather than throwing. Loading a surface gives focus an owner;
+  // dispose removes every candidate again.
+  test('focused is null when there is no surface to focus', () => {
+    const outer = new TestBackend(10, 2);
+    const composer = createComposer(outer);
+    expect(composer.focused).toBeNull();
+
+    const surface = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 10, height: 2 } } });
+    expect(composer.focused).toBe(surface);
+
+    composer.dispose();
+    expect(composer.focused).toBeNull();
+  });
+
+  // The ownership rule from Task 6, now applied to focus: an overlay whose
+  // content is portaled from its opener owns no renderer, so focus names the
+  // surface whose tree actually hears the keys — not the entry.
+  test('focus follows the input target, not the entry', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const log: string[] = [];
+
+    const root = await render(createElement(OneField, { log }), base);
+    try {
+      await flushAsync(outer);
+      // No root ever mounts on this surface: its pixels (if any) and its keys
+      // belong to the opener's tree.
+      const modal = composer.overlay({ opener: base, claim: true, size: fit });
+      composer.focus(modal);
+      expect(composer.focused).toBe(base);
+
+      outer.press({ name: '5' });
+      await flush();
+      expect(log[0]).toBe('5');
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+});

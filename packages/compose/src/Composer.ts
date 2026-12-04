@@ -75,11 +75,20 @@ export interface Composer {
    * region enters above the whole base band, and one opened from another
    * overlay enters just above that overlay — never over anything already
    * above its opener.
+   *
+   * Never auto-focuses: an unclaimed overlay hears keys only after `focus()`;
+   * a claimed one hears them regardless, because its claim owns the keyboard.
    */
   overlay(spec: OverlaySpec): OverlayHandle;
-  /** The surface keyboard focus currently belongs to. */
-  readonly focused: Surface;
-  /** Give keyboard focus to a surface this composer owns. */
+  /**
+   * The surface keyboard focus currently belongs to — the INPUT TARGET of the
+   * focused entry, so portaled content names the tree that owns it. `null`
+   * when the composer has no surfaces (before the first `surface()`, or after
+   * `dispose()`): there is nothing to focus and the tab ring has no candidate.
+   */
+  readonly focused: Surface | null;
+  /** Give keyboard focus to a surface this composer owns (by entry; the
+   *  getter resolves it to the entry's input target). */
   focus(surface: Surface): void;
   /** Detach every surface and stop composing. The outer backend is left alone. */
   dispose(): void;
@@ -147,7 +156,13 @@ class ComposerImpl implements Composer {
    * routing. Nothing else keeps an ordering.
    */
   private readonly entries: Entry[] = [];
-  private focusedSurface: ComposerSurface | null = null;
+  /**
+   * The focused entry, not a surface: focus follows ownership, so the surface
+   * it names is resolved through `inputTarget` on every read (a portaled
+   * entry's content belongs to its opener's tree). One focus source, and the
+   * ring walks the same `entries` list everything else reads.
+   */
+  private focusedEntry: Entry | null = null;
   private disposed = false;
   private compositionQueued = false;
   private unsubResize: (() => void) | undefined;
@@ -174,9 +189,7 @@ class ComposerImpl implements Composer {
   surface(spec: SurfaceSpec): Surface {
     this.assertUsable('surface()');
     const surface = new ComposerSurface(nextSurfaceId++, this, this.outer, spec.size);
-    // Base regions form one band at the bottom: a newer base region joins at
-    // the band's top, so it still paints over earlier base regions.
-    this.entries.splice(this.baseBandEnd(), 0, {
+    const entry: Entry = {
       surface,
       inputTarget: surface,
       opener: null,
@@ -184,8 +197,11 @@ class ComposerImpl implements Composer {
       claim: false,
       scrim: false,
       region: () => surface.regionRect(),
-    });
-    if (this.focusedSurface === null) this.focusedSurface = surface;
+    };
+    // Base regions form one band at the bottom: a newer base region joins at
+    // the band's top, so it still paints over earlier base regions.
+    this.entries.splice(this.baseBandEnd(), 0, entry);
+    if (this.focusedEntry === null) this.focusedEntry = entry;
     return surface;
   }
 
@@ -203,6 +219,9 @@ class ComposerImpl implements Composer {
     // sibling opened later lands below an earlier one — which is how a host's
     // pending prompt keeps the top against a plugin overlay opened afterwards.
     const at = opener.overlay ? openerIndex + 1 : this.baseBandEnd();
+    // Opening an overlay never moves focus (see Composer.overlay): a claim
+    // hears every key regardless; an unclaimed overlay is reachable only
+    // through focus() or the tab ring.
     this.entries.splice(at, 0, {
       surface,
       // Content ownership decides the input target (see Entry.inputTarget):
@@ -222,18 +241,20 @@ class ComposerImpl implements Composer {
     return surface;
   }
 
-  get focused(): Surface {
-    if (this.focusedSurface === null) throw new Error('@flowtty/compose: no surface to focus');
-    return this.focusedSurface;
+  get focused(): Surface | null {
+    return this.focusedEntry?.inputTarget ?? null;
   }
 
   focus(surface: Surface): void {
     this.assertUsable('focus()');
-    const target = this.entries.find((entry) => entry.surface === surface)?.surface;
-    if (target === undefined) {
+    const entry = this.entries.find((candidate) => candidate.surface === surface);
+    if (entry === undefined) {
       throw new Error('@flowtty/compose: focus() got a surface this composer does not own');
     }
-    this.focusedSurface = target;
+    // Store the entry, resolve the surface on read: an entry whose content is
+    // portaled into its opener's tree focuses that tree, never a surface no
+    // input can reach.
+    this.focusedEntry = entry;
   }
 
   dispose(): void {
@@ -250,7 +271,7 @@ class ComposerImpl implements Composer {
     // unmount call surface.dispose() again, which is a no-op by then.
     for (const entry of [...this.entries]) entry.surface.dispose();
     this.entries.length = 0;
-    this.focusedSurface = null;
+    this.focusedEntry = null;
   }
 
   /** Internal: coalesce every draw/move in one tick into ONE composed frame. */
@@ -267,8 +288,21 @@ class ComposerImpl implements Composer {
   detach(surface: ComposerSurface): void {
     const index = this.entries.findIndex((entry) => entry.surface === surface);
     if (index === -1) return;
+    const entry = this.entries[index]!;
+    // Focus follows what was focused. A closing overlay hands focus back to
+    // the tree that opened it (the opener's INPUT TARGET is resolved by the
+    // getter); a base region's root going away leaves the entry nearest the
+    // vacated slot. An entry whose input target was this surface dies too:
+    // its content lived in that tree.
+    const focused = this.focusedEntry;
+    const focusedDied = focused !== null && (focused === entry || focused.inputTarget === surface);
     this.entries.splice(index, 1);
-    if (this.focusedSurface === surface) this.focusedSurface = this.entries[0]?.surface ?? null;
+    if (focusedDied || (focused !== null && !this.entries.includes(focused))) {
+      const opener = entry.opener;
+      this.focusedEntry = opener !== null && this.entries.includes(opener)
+        ? opener
+        : this.entries[Math.min(index, this.entries.length - 1)] ?? null;
+    }
     if (this.lastPointerTarget === surface) this.lastPointerTarget = null;
     // A removed entry's claim is gone with it: the topmost claim still in the
     // list becomes active on the next key, no separate hand-over to forget.
@@ -367,18 +401,33 @@ class ComposerImpl implements Composer {
     if (claimIndex === -1) {
       // No claim, no trap to escape: the break-glass state is meaningless.
       this.lastConsumedChord = null;
-      return this.focusedSurface?.deliverKey(key) ?? false;
+      const target = this.focusedEntry?.inputTarget;
+      if (target === undefined) return false;
+      if (target.deliverKey(key)) return true;
+      // A Tab no subscriber took is the ring's: the focused tree left it at
+      // its edge (a non-looping FocusGroup), so focus moves to the next
+      // non-inert entry over the one `entries` list. Nothing else rotates it.
+      if (key.name === 'tab') return this.advanceFocus(key.shift === true ? -1 : 1);
+      return false;
     }
     const entry = this.entries[claimIndex]!;
     const consumed = entry.inputTarget.deliverKey(key);
     if (!consumed) {
-      // A press the claim let through breaks the double-press sequence.
+      // A press the claim let through breaks the double-press sequence. A Tab
+      // stays inside the claim's entry: everything below is inert, so there is
+      // no next candidate to walk to.
       this.lastConsumedChord = null;
+      if (key.name === 'tab') this.advanceFocus(key.shift === true ? -1 : 1);
       return false;
     }
     // Only a control chord arms the break-glass: a typed character double
-    // cannot release a modal's claim just because the user types fast.
-    if (!this.options.breakGlass || !isChord(key)) return true;
+    // cannot release a modal's claim just because the user types fast. Any
+    // other consumed key breaks the sequence — the window is one uninterrupted
+    // pair, not any two chord presses 400 ms apart with typing between them.
+    if (!this.options.breakGlass || !isChord(key)) {
+      this.lastConsumedChord = null;
+      return true;
+    }
 
     // Break-glass: the SAME chord consumed twice inside the window releases
     // the claim — close nothing, just stop claiming, so everything below stops
@@ -394,15 +443,49 @@ class ComposerImpl implements Composer {
       // Releasing the claim is only half the escape if the app had focused
       // the trapper: keyboard would still land on it with no claim left to
       // gate. Focus reveals what the claim was covering — the topmost entry
-      // below. With nothing below (unreachable through the public API: an
-      // overlay always sits above at least one base region), focus stays put,
-      // since the composer's `focused` contract requires a surface.
+      // below. Its input target is what `focused` resolves to, so portaled
+      // content hands keyboard back to the tree that owns it. With nothing
+      // below (unreachable through the public API: an overlay always sits
+      // above at least one base region), focus stays put.
       const below = this.entries[claimIndex - 1];
-      if (below !== undefined) this.focusedSurface = below.surface;
+      if (below !== undefined) this.focusedEntry = below;
       return true;
     }
     this.lastConsumedChord = { signature, at: now };
     return true;
+  }
+
+  /**
+   * Move focus one step along the tab ring and return whether it moved. The
+   * ring is the one `entries` list in order — never a second focus source.
+   * With a claim active its entry is the only candidate (everything below is
+   * inert, and the ring may not walk out of the claim); without one the walk
+   * starts after the focused entry and wraps. Entries whose content is
+   * portaled share their opener's input target, so they are skipped: landing
+   * on one would put the caret back in the tree the ring just left.
+   */
+  private advanceFocus(direction: 1 | -1): boolean {
+    const count = this.entries.length;
+    if (count === 0) return false;
+    const claimIndex = this.activeClaimIndex();
+    if (claimIndex !== -1) {
+      this.focusedEntry = this.entries[claimIndex]!;
+      return true;
+    }
+    const from = this.focusedEntry;
+    if (from === null || !this.entries.includes(from)) {
+      this.focusedEntry = this.entries[0]!;
+      return true;
+    }
+    const start = this.entries.indexOf(from);
+    const current = from.inputTarget;
+    for (let step = 1; step <= count; step++) {
+      const candidate = this.entries[(((start + direction * step) % count) + count) % count]!;
+      if (candidate.inputTarget === current) continue;
+      this.focusedEntry = candidate;
+      return true;
+    }
+    return false;
   }
 
   // Index of the topmost claimed entry, or -1 when nothing claims the keyboard.

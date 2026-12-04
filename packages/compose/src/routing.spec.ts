@@ -233,6 +233,47 @@ describe('input routing', () => {
     }
   });
 
+  test('a consumed key between two chords resets the break-glass window', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const modalKeys: Key[] = [];
+    const modalRoot = await render(
+      createElement(Probe, { label: 'MODAL', seen: modalKeys, consume: () => true }),
+      overlay,
+    );
+
+    try {
+      await flushAsync(outer);
+      // Arm, then a consumed typed key on the way to the second chord. The
+      // window is one uninterrupted pair: the typing clears it, so the next
+      // Ctrl+C arms again instead of releasing.
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      expect(outer.press({ name: 'a' })).toBe(true);
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      // Still claiming: the fourth press is the release itself, delivered and
+      // consumed. Without the reset the THIRD would have released, and this
+      // fourth would have reached the base instead (false).
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      // Three chords reached the modal: the arming press, then the pair.
+      expect(modalKeys.filter((key) => key.ctrl && key.name === 'c')).toHaveLength(3);
+      expect(baseKeys).toEqual([]);
+
+      // Now the pair has released: the next chord falls through.
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(false);
+      expect(baseKeys.map((key) => [key.name, key.ctrl])).toContainEqual(['c', true]);
+      expect(modalKeys).toHaveLength(4);
+    } finally {
+      modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
   test('the break-glass chord releases the claim and swallows the chord, the next Ctrl+C falls through', async () => {
     const outer = new TestBackend(20, 4);
     const composer = createComposer(outer);
@@ -312,6 +353,41 @@ describe('input routing', () => {
       expect(modalKeys).toHaveLength(2);
     } finally {
       modalRoot.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test("the break-glass reveal follows the revealed entry's input target", async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: full });
+    const baseKeys: Key[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    // A portaled overlay: no root of its own, so its keys belong to the base
+    // tree. It sits directly below the trap in the stack.
+    const portaled = composer.overlay({ opener: base, size: { kind: 'fit' } });
+    const trap = composer.overlay({ opener: portaled, claim: true, size: { kind: 'fit' } });
+    const trapKeys: Key[] = [];
+    const trapRoot = await render(
+      createElement(Probe, { label: 'TRAP', seen: trapKeys, consume: () => true }),
+      trap,
+    );
+
+    try {
+      await flushAsync(outer);
+      composer.focus(trap);
+      expect(composer.focused).toBe(trap);
+
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+      expect(outer.press({ name: 'c', ctrl: true })).toBe(true);
+
+      // The revealed entry is the portaled one; focus must land on the tree
+      // that owns its content (the base), never on a surface no key reaches.
+      expect(composer.focused).toBe(base);
+    } finally {
+      trapRoot.unmount();
       baseRoot.unmount();
       composer.dispose();
     }

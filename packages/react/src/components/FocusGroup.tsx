@@ -7,12 +7,18 @@ export interface FocusGroupProps {
   /** When false, the group doesn't react to Tab/Shift-Tab (e.g., backgrounded by a
    *  higher dialog). Default true. */
   isActive?: boolean;
+  /** When true (default), Tab at the group's edges wraps to the other end and is
+   *  consumed — today's behaviour. When false, Tab at an edge is left
+   *  UNCONSUMED so an enclosing layer can move focus past this tree (a composer
+   *  stitching several trees into one tab order); inside the group Tab still
+   *  moves and is consumed. A tree's outermost group sets this. */
+  loopFocus?: boolean;
   children?: ReactNode;
 }
 
 /** Manages a list of focusable descendants. The first to register is auto-focused.
  *  Tab cycles forward, Shift-Tab backward. Mount order = tab order (v1). */
-export function FocusGroup({ isActive = true, children }: FocusGroupProps): ReactNode {
+export function FocusGroup({ isActive = true, loopFocus = true, children }: FocusGroupProps): ReactNode {
   // Ordered list of registered ids — append on register, filter on unregister.
   const idsRef = useRef<string[]>([]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -83,6 +89,12 @@ export function FocusGroup({ isActive = true, children }: FocusGroupProps): Reac
     const ids = idsRef.current;
     // Nothing to move to — one focusable, or none — is not the group's Tab.
     if (ids.length < 2) return;
+    // At an edge, a non-looping group leaves the Tab for the enclosing layer
+    // (the composer's ring). Inside the group Tab always moves and is consumed.
+    if (!loopFocus) {
+      const at = Math.max(0, ids.indexOf(focusedIdRef.current ?? ''));
+      if (key.shift ? at === 0 : at === ids.length - 1) return;
+    }
     byUserRef.current = true;
     setFocusedId((current) => {
       const idx = current ? ids.indexOf(current) : 0;

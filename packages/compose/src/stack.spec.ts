@@ -78,8 +78,10 @@ describe('overlay stack', () => {
       await flushAsync(outer);
 
       // A plugin overlay opened later from a base region enters directly above
-      // the base band — below the earlier host claim, never over it.
-      const plugin = composer.overlay({ opener: pluginBase, size: { kind: 'fit' } });
+      // the base band — below the earlier host claim, never over it. It claims
+      // too: a later claim from a foreign opener must not displace the earlier
+      // one (the binding rule is order, not "who asked last").
+      const plugin = composer.overlay({ opener: pluginBase, claim: true, size: { kind: 'fit' } });
       pluginRoot = await render(createElement(Probe, { label: 'PLUGIN', seen: pluginKeys }), plugin);
       await flushAsync(outer);
 
@@ -260,6 +262,73 @@ describe('overlay stack', () => {
       expect(outer.lastBuffer!.get(10, 0)).toEqual({ char: 'k', style: { fg: 'green', dim: true } });
     } finally {
       overlayRoot?.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  // T4's LIFO consequence, pinned so later tasks do not assume later-wins
+  // between siblings: both overlays enter at the same slot above their opener,
+  // so the one opened FIRST keeps the top (the host-prompt-vs-plugin rule).
+  test('two overlays opened from one opener stack newest below oldest', async () => {
+    const outer = new TestBackend(20, 2);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 2 } } });
+
+    const baseRoot = await render(createElement(Quiet, { label: 'BASE' }), base);
+    let firstRoot: { unmount(): void } | undefined;
+    let secondRoot: { unmount(): void } | undefined;
+
+    try {
+      await flushAsync(outer);
+      // Both fit regions settle at (0, 0), same size, so the paint order is
+      // the only thing that can decide which label the cell shows.
+      const first = composer.overlay({ opener: base, size: { kind: 'fit' } });
+      firstRoot = await render(createElement(Quiet, { label: 'OLD' }), first);
+      await flushAsync(outer);
+      const second = composer.overlay({ opener: base, size: { kind: 'fit' } });
+      secondRoot = await render(createElement(Quiet, { label: 'NEW' }), second);
+      await flushAsync(outer);
+
+      expect(outer.lastFrame.split('\n')[0]!.startsWith('OLD')).toBe(true);
+      expect([0, 1, 2].map((x) => outer.lastBuffer!.get(x, 0).char).join('')).toBe('OLD');
+    } finally {
+      secondRoot?.unmount();
+      firstRoot?.unmount();
+      baseRoot.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('closing an overlay twice is idempotent', async () => {
+    const outer = new TestBackend(20, 2);
+    const composer = createComposer(outer);
+    const base = composer.surface({ size: { kind: 'rect', rect: { left: 0, top: 0, width: 20, height: 2 } } });
+    const baseKeys: string[] = [];
+
+    const baseRoot = await render(createElement(Probe, { label: 'BASE', seen: baseKeys }), base);
+    const overlay = composer.overlay({ opener: base, claim: true, size: { kind: 'fit' } });
+    const overlayKeys: string[] = [];
+    const overlayRoot = await render(createElement(Probe, { label: 'HOST', seen: overlayKeys }), overlay);
+
+    try {
+      await flushAsync(outer);
+      outer.press({ name: 'a' });
+      await flush();
+      expect(overlayKeys).toEqual(['a']);
+
+      overlay.close();
+      await flushAsync(outer);
+      // The second close has nothing left to remove — same state, no throw.
+      expect(() => overlay.close()).not.toThrow();
+      await flushAsync(outer);
+      expect(outer.lastFrame.split('\n')[0]).toBe('BASE');
+
+      outer.press({ name: 'b' });
+      await flush();
+      expect(baseKeys).toEqual(['b']);
+    } finally {
+      overlayRoot.unmount();
       baseRoot.unmount();
       composer.dispose();
     }
