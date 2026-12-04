@@ -244,6 +244,13 @@ function FoldLine({ title }) {
   `useClick(rectRef, handler)` still works for a hit area that is not a box
   of its own — as long as nothing between it and the pointer already claims
   `onClick`.
+- **Portals and the hit chain.** In a tree with `<Portal>`s the walk under the
+  pointer tries the portal roots topmost first and the frame below, a portal's
+  painted footprint owning its cells (blank rows included — what paint shows
+  hides the frame under it, so what is there is the portal's blank and nobody
+  is beneath). One ordering only: where portals of *different* trees paint into
+  targets whose footprints overlap on the screen, registration order decides —
+  the walk knows trees, not regions, and there is no second tie-break.
 - **The prop toggles, the key stays.** `onClick={disabled ? undefined : fn}`
   keeps the box's element type stable — the key is present either way, only
   the value changes — so the subtree under it is never remounted for it.

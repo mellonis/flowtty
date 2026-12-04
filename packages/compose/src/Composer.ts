@@ -155,6 +155,9 @@ interface Entry {
   /** The region's live geometry — the one rect composition clips to and
    *  routing maps through, never a snapshot. */
   region(): Rect;
+  /** Whether the surface has painted — the hit set is the paint set (the
+   *  routing walk skips an entry that has not drawn a frame). */
+  painted(): boolean;
 }
 
 // An empty buffer for scrim layers: the dim is their whole effect, and their
@@ -262,6 +265,7 @@ class ComposerImpl implements Composer {
       claim: false,
       scrim: false,
       region: () => surface.regionRect(),
+      painted: () => surface.lastDrawnBuffer() !== null,
     };
     // Base regions form one band at the bottom: a newer base region joins at
     // the band's top, so it still paints over earlier base regions.
@@ -300,6 +304,7 @@ class ComposerImpl implements Composer {
       claim: spec.claim === true,
       scrim: spec.scrim === true,
       region: () => surface.regionRect(),
+      painted: () => surface.lastDrawnBuffer() !== null,
     });
     // A new claim is a new chord context; never pair a press from before it.
     this.lastConsumedChord = null;

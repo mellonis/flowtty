@@ -53,6 +53,13 @@ portal that unmounts takes its frame with it. The seam is optional — a target
 without `attachLayer` is a single painter — see
 [Writing a backend](writing-a-backend.md).
 
+**The hit set is the paint set.** A surface that has not drawn a frame yet has
+no pixels to be under and hears no clicks — between an `overlay()` and its
+first paint the cells it covers are still the ones below. Fit works the same
+way: the footprint a click can land on is the painted bound with the caps
+applied, so the rows a fit region never grew into (below its `maxHeight`) are
+nobody's.
+
 ## A first composition
 
 ```tsx

@@ -517,3 +517,64 @@ describe('input routing', () => {
     }
   });
 });
+
+describe('the hit set is the paint set', () => {
+  test('a click reaches only the surfaces that have painted', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const lower = composer.surface({ size: full });
+    const lowerSeen: Key[] = [];
+    const lowerRoot = await render(createElement(Probe, { label: 'LOWER', seen: lowerSeen }), lower);
+    await flushAsync(outer);
+
+    // A latecomer painting the same cells — but not yet painted at the click:
+    // there is nothing there, so the click below is live (painted pixels only).
+    const upper = composer.surface({ size: full });
+    outer.mouse('down', 2, 1);
+    outer.mouse('up', 2, 1);
+    await flush();
+    expect(lowerSeen.map((key) => key.name)).toEqual(['mousedown', 'mouseup']);
+
+    const upperSeen: Key[] = [];
+    const upperRoot = await render(createElement(Probe, { label: 'UPPER', seen: upperSeen }), upper);
+    await flushAsync(outer);
+    outer.mouse('down', 2, 1);
+    outer.mouse('up', 2, 1);
+    await flush();
+    // Now the upper paints it: the click belongs to it alone.
+    expect(lowerSeen.map((key) => key.name)).toEqual(['mousedown', 'mouseup']);
+    expect(upperSeen.map((key) => key.name)).toEqual(['mousedown', 'mouseup']);
+
+    upperRoot.unmount();
+    lowerRoot.unmount();
+    composer.dispose();
+  });
+
+  test('a click below a fit region that settled under its cap reaches nobody', async () => {
+    const outer = new TestBackend(20, 6);
+    const composer = createComposer(outer);
+    const seen: Key[] = [];
+    const fit = composer.surface({ size: { kind: 'fit', maxWidth: 20, maxHeight: 2 } });
+    const root = await render(
+      createElement(Box, { flexDirection: 'column' },
+        createElement(Probe, { label: 'row-0', seen }),
+        createElement(Text, null, 'row-1'),
+        createElement(Text, null, 'row-2'),
+        createElement(Text, null, 'row-3'),
+      ),
+      fit,
+    );
+    await flushAsync(outer);
+    // A fit surface reports content-sized height (`Infinity`, the unbounded
+    // convention); its region settles under the cap. Rows below the cap are
+    // nobody's — what is painted is what is clickable.
+
+    outer.mouse('down', 1, 3); // below the capped footprint
+    outer.mouse('up', 1, 3);
+    await flush();
+    expect(seen).toEqual([]);
+
+    root.unmount();
+    composer.dispose();
+  });
+});

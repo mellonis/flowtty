@@ -119,6 +119,12 @@ export class MouseController {
    * the cell is the portal's blank and nobody is under it, so the walk ends
    * and no hidden frame box beneath is clicked. Outside the footprint the
    * frame is live again, exactly as paint shows it.
+   *
+   * Targets are tried in registration order for want of a better tie-break:
+   * the order in which each tree registered its portals into its targets. A
+   * composing layer's entry order is not visible from here (this walk knows
+   * trees, not regions), so two portals of DIFFERENT trees into targets with
+   * overlapping footprints cannot be told apart — a caveat, not a rule.
    */
   private chainAt(x: number, y: number): readonly HitBox[] {
     const portals = this.host.portals?.() ?? EMPTY_PORTALS;

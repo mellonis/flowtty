@@ -30,6 +30,10 @@ export interface RouteEntry {
   readonly claim: boolean;
   /** The entry's region on the composed screen, read live (it can move). */
   region(): Rect;
+  /** Whether the entry has painted — the hit set is the paint set. A region
+   *  that has not drawn a frame has no pixels to be under, so the walk skips
+   *  it. Absent means painted. */
+  painted?(): boolean;
 }
 
 /** Where one pointer event goes, and in whose coordinate space. */
@@ -93,6 +97,9 @@ export function routePointer(
 
   for (let i = entries.length - 1; i >= floor; i--) {
     const entry = entries[i]!;
+    // Only painted surfaces are in the hit set: a region that has not
+    // painted yet has no pixels to be under (the paint set is the hit set).
+    if (entry.painted?.() === false) continue;
     const rect = entry.region();
     if (x < rect.left || y < rect.top || x >= rect.left + rect.width || y >= rect.top + rect.height) continue;
     const at = entry.inputTarget.origin();
