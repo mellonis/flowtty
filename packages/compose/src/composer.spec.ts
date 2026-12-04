@@ -254,4 +254,48 @@ describe('createComposer', () => {
       composer.dispose();
     }
   });
+
+  test('a settled fit region moved toward the edge re-settles at the new cap', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    const surface = composer.surface({ size: { kind: 'fit', maxWidth: 20 } });
+
+    const root = await render(createElement(Box, null, createElement(Text, null, 'a longer message')), surface);
+
+    try {
+      await flushAsync(outer);
+      expect(surface.size().width).toBe('a longer message'.length);
+
+      // Ten columns remain between the new origin and the right edge: the
+      // region owns its size, but the room at the new origin is its new cap,
+      // and a settled 17-wide region must re-settle into it.
+      surface.move({ left: 10, top: 0, width: 0, height: 0 });
+      await flushAsync(outer);
+
+      expect(surface.size().width).toBeLessThanOrEqual(10);
+      expect(surface.origin().x + surface.size().width).toBeLessThanOrEqual(20);
+    } finally {
+      root.unmount();
+      composer.dispose();
+    }
+  });
+
+  test('a rect region that overhangs shrinks to the remainder on an outer resize', async () => {
+    const outer = new TestBackend(20, 4);
+    const composer = createComposer(outer);
+    // Created overhanging the right and bottom edges (five columns and one row
+    // of it are off-screen; the composer clips them for now).
+    const surface = composer.surface({ size: { kind: 'rect', rect: { left: 15, top: 1, width: 10, height: 4 } } });
+    expect(surface.size()).toEqual({ width: 10, height: 4 });
+
+    outer.resize(18, 3);
+    await flush();
+
+    // The resize shrinks it to what fits between its origin and the new edge:
+    // 18 - 15 columns, 3 - 1 rows. The root hears the smaller size and re-lays
+    // out into it.
+    expect(surface.size()).toEqual({ width: 3, height: 2 });
+
+    composer.dispose();
+  });
 });

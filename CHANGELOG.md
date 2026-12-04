@@ -22,6 +22,14 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
   new optional `attachLayer` is a single painter, unchanged. See
   docs/composing.md.
 
+### Fixed
+
+- **A moved fit region re-settles at its new caps.** `move()` on a `fit`
+  region re-runs the measure/settle cycle against the room at its new origin:
+  moved against the edge, the region shrinks to what fits there instead of
+  keeping its old width. A terminal resize now also shrinks a `rect` region to
+  the remainder (it keeps the smaller size when the terminal grows back).
+
 ## 1.0.0-alpha.43 — 2026-12-04
 
 ### Added

@@ -1234,8 +1234,21 @@ class ComposerSurface implements Surface {
     if (!this.alive) return;
     const next = normalizeRect(rect);
     if (this.kind === 'fit') {
-      // A fit region owns its size; move() only places it.
+      // A fit region owns its size — move()'s rect never sets it — but the
+      // room at the new origin is its new cap, so what it settled at may no
+      // longer fit. The measure/settle cycle runs once more against the new
+      // caps: the root lays out at the measuring width (content wider than the
+      // old settlement can grow into the room) and the next draw settles at
+      // min(content, the new cap) — a region moved against the edge shrinks.
       this.rect = { ...this.rect, left: next.left, top: next.top };
+      this.rect = {
+        left: this.rect.left,
+        top: this.rect.top,
+        width: Math.min(this.rect.width, this.capWidth()),
+        height: Math.min(this.rect.height, this.capHeight()),
+      };
+      this.fitPhase = 'normal';
+      if (this.buffer !== null) this.observeFit(this.buffer);
       this.composer.scheduleCompose();
       return;
     }
@@ -1372,17 +1385,20 @@ class ComposerSurface implements Surface {
     if (!this.alive) return;
     if (this.kind === 'fit') {
       // Re-measure against the new available width; the draw that follows
-      // settles the region at the content size again. The rect is clamped now
-      // so a compose before that draw cannot paint past the new caps.
+      // settles the region at the content size again.
       this.fitPhase = 'normal';
       this.fitWidth = this.measureWidth();
-      this.rect = {
-        left: this.rect.left,
-        top: this.rect.top,
-        width: Math.min(this.rect.width, this.capWidth()),
-        height: Math.min(this.rect.height, this.capHeight()),
-      };
     }
+    // The rect is clamped now so a compose before the next draw cannot paint
+    // past the new caps. A fit region settles from content and can grow back;
+    // a rect region keeps its size when the screen grows, but a resize shrinks
+    // it to the remainder — what fits between its origin and the new edge.
+    this.rect = {
+      left: this.rect.left,
+      top: this.rect.top,
+      width: Math.min(this.rect.width, this.capWidth()),
+      height: Math.min(this.rect.height, this.capHeight()),
+    };
     this.announceSize();
   }
 
@@ -1473,8 +1489,9 @@ class ComposerSurface implements Surface {
     });
   }
 
-  // `onResize` fires only when a rect region's size actually changed — a rect
-  // region keeps its size when the outer terminal does.
+  // `onResize` fires when a region's reported size actually changed — a resize
+  // never relayouts a rect region beyond the remainder clamp above, and never
+  // grows it back.
   private announceSize(): void {
     const { width, height } = this.size();
     if (width === this.notifiedWidth && height === this.notifiedHeight) return;
@@ -1493,11 +1510,11 @@ class ComposerSurface implements Surface {
       : 0;
   }
 
-  // The widest the region may settle: `maxWidth` when given, else the columns
-  // left of its origin — a fit region near the right edge must not lay out into
-  // cells the composer would clip. An origin past the edge leaves no room; the
-  // region keeps one cell (clipped away by the composer) rather than collapsing
-  // to a negative size.
+  // The widest the region may be: `maxWidth` when given, else the columns left
+  // of its origin — a region near the right edge must not reach into cells the
+  // composer would clip. An origin past the edge leaves no room; the region
+  // keeps one cell (clipped away by the composer) rather than collapsing to a
+  // negative size.
   private capWidth(): number {
     const outer = this.outer.size().width;
     const available = Number.isFinite(outer) ? Math.max(0, Math.floor(outer)) : Number.POSITIVE_INFINITY;
@@ -1508,7 +1525,7 @@ class ComposerSurface implements Surface {
     return Number.isFinite(bounded) ? Math.max(0, Math.floor(bounded)) : 0;
   }
 
-  // The tallest the region may settle, clamped by its origin the same way;
+  // The tallest the region may be, clamped by its origin the same way;
   // `Infinity` when the outer is unbounded.
   private capHeight(): number {
     const outer = this.outer.size().height;
