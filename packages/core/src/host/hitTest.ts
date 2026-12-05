@@ -39,11 +39,14 @@ export interface UnselectableRegion {
 
 /** One `selectionScope` box as the paint walk found it: the content rect its
  *  cells are confined to (inside its own border/padding and every clipping
- *  ancestor), and where it fell in paint order. `selectionScopeAt` resolves a
+ *  ancestor), the box's own visible rect (padding and border included — a press
+ *  there still resolves to this scope, as the path rule finds it through the
+ *  ancestor chain), and where it fell in paint order. `selectionScopeAt` resolves a
  *  press against one of these; `captureSelectionScopes` reports all of them to
  *  a composing layer. */
 export interface ScopeBox {
   clip: Rect;
+  rect: Rect;
   order: number;
 }
 
@@ -94,7 +97,8 @@ function walk(
   // scopes are listed in paint order, so the later one is the nearer one.
   if (inst.props.selectionScope && probe.scopes !== null) {
     const visible = intersectRects(clip, contentRectOf(inst, rect));
-    if (visible.width > 0 && visible.height > 0) probe.scopes.push({ clip: visible, order });
+    const box = intersectRects(clip, rect);
+    if (visible.width > 0 && visible.height > 0) probe.scopes.push({ clip: visible, rect: box, order });
   }
 
   const scrolls = isScrollViewport(inst);

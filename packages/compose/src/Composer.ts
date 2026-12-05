@@ -784,7 +784,11 @@ class ComposerImpl implements Composer {
         for (let i = captured.scopes.length - 1; i >= 0; i--) {
           const scope = captured.scopes[i]!;
           const clip = intersectRects(translateRect(scope.clip, at), region);
-          if (clip.width <= 0 || clip.height <= 0 || !rectContains(clip, x, y)) continue;
+          // The press resolves on the scope's BOX (padding and border included),
+          // as the single root's ancestor path does — the cells selected are the
+          // content rect's either way (`clip`).
+          const hit = intersectRects(translateRect(scope.rect ?? scope.clip, at), region);
+          if (clip.width <= 0 || clip.height <= 0 || !rectContains(hit, x, y)) continue;
           return {
             clip,
             excluded: [

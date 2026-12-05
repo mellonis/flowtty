@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { describe, expect, test } from 'vitest';
 import { Buffer } from '@flowtty/core';
 import { TestBackend, flushAsync } from '@flowtty/core/testing';
+import { selectionText } from '@flowtty/core/host';
 import { Box, Text, render } from '@flowtty/react';
 import { createComposer } from './Composer.js';
 import { composeBuffers } from './composeBuffers.js';
@@ -102,5 +103,37 @@ describe('composeBuffers', () => {
       root.unmount();
       composer.dispose();
     }
+  });
+
+  test('the wrap marks travel with their rows: what a drag copies joins back into the line it was', () => {
+    // A soft-wrapped paragraph painted as 'hello' / 'world', the wrap dropping
+    // one space (`join`). The mark is what `selectionText` reads to put the
+    // paragraph back together — without it the copy comes back as two lines.
+    const source = new Buffer(10, 2);
+    'hello'.split('').forEach((ch, x) => source.set(x + 1, 0, ch));
+    'world'.split('').forEach((ch, x) => source.set(x + 1, 1, ch));
+    source.markContinuation({ y: 0, x0: 1, x1: 6, join: ' ' });
+
+    const composed = composeBuffers(14, 3, [{ buffer: source, origin: { x: 2, y: 1 } }]);
+
+    // The mark lands where its row's cells did — shifted by the layer's origin.
+    expect(composed.continuationsAt(1)).toEqual([{ y: 1, x0: 3, x1: 8, join: ' ' }]);
+    expect(selectionText(composed, {
+      anchor: { x: 3, y: 1 }, head: { x: 7, y: 2 }, clip: { left: 0, top: 0, width: 14, height: 3 }, excluded: [],
+    })).toBe('hello world');
+  });
+
+  test('a wrap mark the clip cut is dropped — its rows no longer say where their text ends', () => {
+    const source = new Buffer(10, 2);
+    'hello'.split('').forEach((ch, x) => source.set(x + 1, 0, ch));
+    'world'.split('').forEach((ch, x) => source.set(x + 1, 1, ch));
+    source.markContinuation({ y: 0, x0: 1, x1: 6, join: ' ' });
+
+    const composed = composeBuffers(14, 2, [{
+      buffer: source, origin: { x: 0, y: 0 }, clip: { left: 4, top: 0, width: 6, height: 2 },
+    }]);
+
+    // The mark's span (1..6) runs left of the clip (4..10): nothing carries.
+    expect(composed.continuationsAt(0)).toEqual([]);
   });
 });

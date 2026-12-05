@@ -53,12 +53,19 @@ export interface SelectionScope {
  * runs one selection over the composed screen: `scopes` is exactly what
  * `selectionScopeAt` would resolve for a press inside each `selectionScope`
  * box, and `unselectable` is every opted-out rect in paint order, which is
- * what carries the paint-order precedence across buffers.
+ * what carries the paint-order precedence across buffers. `rect` is the
+ * scope's box where it is visible — padding and border included — because a
+ * press there resolves to the scope exactly as the ancestor path rules make
+ * `selectionScopeAt` do; `clip` stays the content rect the selected lines'
+ * own cells are confined to.
  */
 export interface CapturedScopes {
-  scopes: readonly SelectionScope[];
+  scopes: readonly CapturedScope[];
   unselectable: readonly Rect[];
 }
+
+/** What one `selectionScope` box reports to a composing layer. */
+export type CapturedScope = SelectionScope & { rect?: Rect };
 
 /** Pull a point into a rect, so a drag that leaves a pane selects to its edge
  *  rather than into the neighbour. */
@@ -454,7 +461,7 @@ export function selectionScopeAt(container: Container, x: number, y: number, fra
  */
 export function captureSelectionScopes(container: Container, frame: Rect): CapturedScopes {
   const { scopes: boxes, unselectable } = captureScopeRegions(container);
-  const scopes: SelectionScope[] = [];
+  const scopes: CapturedScope[] = [];
   for (const box of boxes) {
     const clip = intersectRects(box.clip, frame);
     if (clip.width <= 0 || clip.height <= 0) continue;
@@ -465,7 +472,8 @@ export function captureSelectionScopes(container: Container, frame: Rect): Captu
         (rect) => rect.left < clip.left + clip.width && rect.left + rect.width > clip.left
           && rect.top < clip.top + clip.height && rect.top + rect.height > clip.top,
       );
-    scopes.push({ clip, excluded });
+    const rect = intersectRects(box.rect ?? box.clip, frame);
+    scopes.push({ clip, rect, excluded });
   }
   return { scopes, unselectable: unselectable.map((region) => region.rect) };
 }

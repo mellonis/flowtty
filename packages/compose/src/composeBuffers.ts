@@ -98,6 +98,40 @@ function blit(screen: Buffer, layer: BufferLayer, screenWidth: number, screenHei
       screen.set(x, y, char, cell.style);
     }
   }
+  // The wrap marks travel with the rows they describe (Buffer.markContinuation):
+  // a soft-wrapped paragraph must come back from a copy as the one line it was
+  // written as, and what a drag copies is the composed screen — `selectionText`
+  // reads the marks to put it back together. A mark whose span the clip cut is
+  // dropped: its rows no longer say where their painted text ends.
+  carryMarks(screen, buffer, origin.x, origin.y, left, top, right, bottom);
+}
+
+/**
+ * Re-mark the wrap continuations of a source frame onto another one, over the
+ * rows the destination took from it: a source cell at (x, y) sits at
+ * (x + offX, y + offY) here, and the destination's own painted area bounds the
+ * marks no tighter than its cells. Marks of layers painted earlier are left
+ * alone — `rowContinuation` checks a mark against the rows' spans, so one whose
+ * span a later layer overpainted matches nothing and is dropped by that check.
+ */
+function carryMarks(
+  screen: Buffer,
+  buffer: Buffer,
+  offX: number,
+  offY: number,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): void {
+  for (let y = top; y < bottom; y++) {
+    for (const mark of buffer.continuationsAt(y - offY)) {
+      const x0 = mark.x0 + offX;
+      const x1 = mark.x1 + offX;
+      if (x0 < left || x1 > right) continue;
+      screen.markContinuation({ y, x0, x1, join: mark.join });
+    }
+  }
 }
 
 function dimBelow(screen: Buffer, rect: Bounds): void {
@@ -160,6 +194,9 @@ export function composeLayers(width: number, height: number, layers: readonly Co
         screen.set(x, y, char, cell.style);
       }
     }
+    // The rows' wrap marks go where their cells went (see `carryMarks`): what a
+    // drag copies is this frame, and `selectionText` reads the marks.
+    carryMarks(screen, layer.frame, 0, 0, left, top, right, bottom);
   }
   return screen;
 }
