@@ -24,6 +24,13 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
   shipped was a bright `█` over a dim `│`, which read heavier than the content
   it serves.
 
+### Notes
+
+- **The dimming is a visual change for existing apps.** Content that was tuned
+  to stand out against the old bright thumb may now carry more emphasis than
+  intended; `scrollbar={{ thumbDim: false }}` brings the bright thumb back with
+  nothing else changed.
+
 ## 1.0.0-alpha.45 — 2026-12-05
 
 ### Fixed
