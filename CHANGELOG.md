@@ -8,6 +8,35 @@ released together.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.
 
+## 1.0.0-alpha.45 — 2026-12-05
+
+### Fixed
+
+- **One handler's release never retires another's input stream.** The key-source
+  cleanup in `@flowtty/react` now retires the backend subscription only when the
+  release actually removed its own handler: a repeated or stale release can no
+  longer strand a live listener with no stream behind it. Pinned in
+  `multiRootInput.spec.tsx`, whose first case also keeps the
+  two-roots-one-backend contract honest.
+
+### Changed
+
+- **Quitting a composed app is the host's job — now written down.**
+  `useApp().exit()` is per root: on a composed screen it tears down one root's
+  region while every other root keeps running — a leaf's "I am done", but the
+  wrong shape for quit. docs/composing.md points multi-root apps at one
+  host-level quit path (a quit promise beside the composer, then unmount every
+  root and dispose the composer and the outer backend).
+
+### Notes
+
+- **If input seems broken under `@flowtty/compose`, look for two copies of
+  `react` first.** A consumer that links `@flowtty/react` from one store while
+  its own `react` resolves elsewhere gets two instances — symptoms that look
+  exactly like broken multi-root input (a root's keys going missing). With one
+  `react`, two roots on one backend hear keys fine — on this release and on
+  `alpha.44` alike.
+
 ## 1.0.0-alpha.44 — 2026-12-04
 
 ### Added
