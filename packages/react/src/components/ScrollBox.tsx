@@ -1,4 +1,5 @@
 import React, { useCallback, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { clusterWidth, graphemes } from '@flowtty/core';
 import type { BoxProps, Key, ScrollMetrics } from '@flowtty/core';
 import type { Rect } from '@flowtty/core/host';
 import { ScrollRevealContext } from '../context/scrollContext.js';
@@ -14,6 +15,36 @@ export interface ScrollBoxHandle {
   /** Scroll to the last row. With `anchor="bottom"` this also re-pins the view,
    *  so content added later is followed. */
   scrollToEnd(): void;
+}
+
+/** The bar's glyphs and brightness. One narrow cell per glyph; anything wider
+ *  falls back to the default glyph. Unset fields take the default look. */
+export interface ScrollbarLook {
+  thumb?: string;
+  track?: string;
+  thumbDim?: boolean;
+  trackDim?: boolean;
+}
+
+const DEFAULT_LOOK: Required<ScrollbarLook> = { thumb: '█', track: '│', thumbDim: true, trackDim: true };
+
+// A glyph the bar can paint: its first cluster, and only when that cluster is
+// exactly one cell wide — a wide or multi-cluster glyph would break the
+// one-column geometry the padding column, selection and hit-testing rely on.
+function cellGlyph(glyph: string | undefined, fallback: string): string {
+  const cluster = glyph === undefined ? undefined : graphemes(glyph)[0];
+  return cluster !== undefined && clusterWidth(cluster) === 1 ? cluster : fallback;
+}
+
+// A partial look over the defaults: `scrollbar` alone is the default bar.
+function resolveLook(spec: boolean | ScrollbarLook): Required<ScrollbarLook> {
+  const look = typeof spec === 'object' ? spec : {};
+  return {
+    thumb: cellGlyph(look.thumb, DEFAULT_LOOK.thumb),
+    track: cellGlyph(look.track, DEFAULT_LOOK.track),
+    thumbDim: look.thumbDim ?? DEFAULT_LOOK.thumbDim,
+    trackDim: look.trackDim ?? DEFAULT_LOOK.trackDim,
+  };
 }
 
 export interface ScrollBoxProps
@@ -42,8 +73,12 @@ export interface ScrollBoxProps
   /** Rows per PgUp / PgDn. Default: the viewport height minus one, so one row
    *  of context carries over between pages. */
   pageStep?: number;
-  /** Draw a scrollbar in the right-hand column while the content overflows. */
-  scrollbar?: boolean;
+  /** Draw a scrollbar in the right-hand column while the content overflows.
+   *  `true` (or the bare prop) draws the default bar — a dimmed `█` thumb over
+   *  a dimmed `│` track — and `{ thumb, track, thumbDim, trackDim }` changes
+   *  the glyphs and each one's brightness. One narrow cell per glyph; a wider
+   *  or multi-cluster glyph falls back to the default. */
+  scrollbar?: boolean | ScrollbarLook;
   ref?: Ref<ScrollBoxHandle>;
 }
 
@@ -154,7 +189,8 @@ export function ScrollBox({
       ? (fromBottom ? { scrollBottom: 0 } : { scrollTop: 0 })
       : { scrollTop: top };
 
-  const showBar = scrollbar && barMetrics !== null && barMetrics.maxScrollTop > 0;
+  const look = scrollbar ? resolveLook(scrollbar) : null;
+  const showBar = look !== null && barMetrics !== null && barMetrics.maxScrollTop > 0;
   const basePadRight = boxProps.paddingRight ?? boxProps.paddingX ?? boxProps.padding ?? 0;
 
   return (
@@ -180,14 +216,16 @@ export function ScrollBox({
       }}
     >
       <ScrollRevealContext.Provider value={reveal}>{children}</ScrollRevealContext.Provider>
-      {showBar ? <Scrollbar metrics={barMetrics} /> : null}
+      {look !== null && barMetrics !== null && barMetrics.maxScrollTop > 0
+        ? <Scrollbar metrics={barMetrics} look={look} />
+        : null}
     </Box>
   );
 }
 
 // Thumb length is the viewport's share of the content; its position follows
 // scrollTop. An absolute child, so it overlays the viewport instead of scrolling.
-function Scrollbar({ metrics }: { metrics: ScrollMetrics }) {
+function Scrollbar({ metrics, look }: { metrics: ScrollMetrics; look: Required<ScrollbarLook> }) {
   const { viewportHeight: vh, contentHeight, scrollTop, maxScrollTop } = metrics;
   const thumb = Math.max(1, Math.min(vh, Math.round((vh * vh) / contentHeight)));
   const start = maxScrollTop > 0 ? Math.round((scrollTop / maxScrollTop) * (vh - thumb)) : 0;
@@ -195,8 +233,8 @@ function Scrollbar({ metrics }: { metrics: ScrollMetrics }) {
     <Box position="absolute" top={0} right={0} width={1} flexDirection="column">
       {Array.from({ length: vh }, (_, i) => (
         i >= start && i < start + thumb
-          ? <Text key={i}>█</Text>
-          : <Text key={i} dim>│</Text>
+          ? <Text key={i} dim={look.thumbDim}>{look.thumb}</Text>
+          : <Text key={i} dim={look.trackDim}>{look.track}</Text>
       ))}
     </Box>
   );

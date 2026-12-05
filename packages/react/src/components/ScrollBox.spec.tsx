@@ -184,6 +184,52 @@ describe('ScrollBox', () => {
     unmount();
   });
 
+  test('the default bar is a dimmed thumb over a dimmed track', async () => {
+    const { backend, frame, unmount } = await mount(<ScrollBox height={4} scrollbar><Rows items={lines(8)} /></ScrollBox>, 8, 4);
+    expect(await frame()).toEqual(['row 0  █', 'row 1  █', 'row 2  │', 'row 3  │']);
+    expect([0, 1, 2, 3].map((y) => backend.lastBuffer!.get(7, y).style.dim ?? false))
+      .toEqual([true, true, true, true]);
+    unmount();
+  });
+
+  test('the look object sets the glyphs and each dim flag', async () => {
+    const { backend, frame, unmount } = await mount(
+      <ScrollBox height={4} scrollbar={{ thumb: '▐', track: '·', thumbDim: false, trackDim: false }}>
+        <Rows items={lines(8)} />
+      </ScrollBox>, 8, 4,
+    );
+    expect(await frame()).toEqual(['row 0  ▐', 'row 1  ▐', 'row 2  ·', 'row 3  ·']);
+    expect([0, 1, 2, 3].map((y) => backend.lastBuffer!.get(7, y).style.dim ?? false))
+      .toEqual([false, false, false, false]);
+    expect(backend.lastBuffer!.get(0, 0).style.dim).toBeUndefined(); // content stays unstyled
+    unmount();
+  });
+
+  test('a partial look fills the rest from the defaults', async () => {
+    const { backend, frame, unmount } = await mount(<ScrollBox height={4} scrollbar={{ thumb: '▒' }}><Rows items={lines(8)} /></ScrollBox>, 8, 4);
+    expect(await frame()).toEqual(['row 0  ▒', 'row 1  ▒', 'row 2  │', 'row 3  │']);
+    expect([0, 1, 2, 3].map((y) => backend.lastBuffer!.get(7, y).style.dim ?? false))
+      .toEqual([true, true, true, true]);
+    unmount();
+  });
+
+  test('a glyph that is not one narrow cell falls back; a longer string clips to its first cluster', async () => {
+    const wide = await mount(<ScrollBox height={4} scrollbar={{ thumb: '日', track: '' }}><Rows items={lines(8)} /></ScrollBox>, 8, 4);
+    expect(await wide.frame()).toEqual(['row 0  █', 'row 1  █', 'row 2  │', 'row 3  │']);
+    wide.unmount();
+
+    const clipped = await mount(<ScrollBox height={4} scrollbar={{ track: 'ab' }}><Rows items={lines(8)} /></ScrollBox>, 8, 4);
+    expect(await clipped.frame()).toEqual(['row 0  █', 'row 1  █', 'row 2  a', 'row 3  a']);
+    clipped.unmount();
+  });
+
+  test('scrollbar={true} is the default look', async () => {
+    const { backend, frame, unmount } = await mount(<ScrollBox height={4} scrollbar={true}><Rows items={lines(8)} /></ScrollBox>, 8, 4);
+    expect(await frame()).toEqual(['row 0  █', 'row 1  █', 'row 2  │', 'row 3  │']);
+    expect(backend.lastBuffer!.get(7, 0).style.dim).toBe(true);
+    unmount();
+  });
+
   test('pageStep and wheelStep set the rows per PgUp/PgDn and per wheel notch', async () => {
     const { backend, frame, unmount } = await mount(
       <ScrollBox height={4} pageStep={2} wheelStep={1}><Rows items={lines(10)} /></ScrollBox>,
