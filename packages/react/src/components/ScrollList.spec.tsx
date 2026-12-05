@@ -208,6 +208,16 @@ describe('ScrollList', () => {
     unmount();
   });
 
+  test('the look object reaches the bar through ScrollList', async () => {
+    const { backend, frame, unmount } = await mount(
+      <ScrollList height={4} scrollbar={{ thumb: '▐', thumbDim: false }} items={lines(8)} renderItem={row} />, 8, 4,
+    );
+    expect(await frame()).toEqual(['row 0  ▐', 'row 1  ▐', 'row 2  │', 'row 3  │']);
+    expect(backend.lastBuffer!.get(7, 0).style.dim ?? false).toBe(false); // thumb, per the look
+    expect(backend.lastBuffer!.get(7, 2).style.dim).toBe(true); // track, default dim
+    unmount();
+  });
+
   test('an absolute child is a sticky overlay: it stays put while the rows scroll under it', async () => {
     const { backend, frame, unmount } = await mount(
       <ScrollList height={4} items={lines(10_000)} renderItem={row}>
