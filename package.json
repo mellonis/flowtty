@@ -23,6 +23,7 @@
     "docker-logs-tui:demo": "npm run docker-logs-tui:demo -w @flowtty/examples",
     "wide-glyphs": "npm run wide-glyphs -w @flowtty/examples",
     "mouse": "npm run mouse -w @flowtty/examples",
+    "scrollbar-preview": "npm run scrollbar-preview -w @flowtty/examples",
     "compose-simulator": "npm run compose-simulator -w @flowtty/examples"
   },
   "devDependencies": {

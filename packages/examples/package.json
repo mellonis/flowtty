@@ -13,6 +13,7 @@
     "docker-logs-tui:demo": "tsx docker-logs-tui/index.tsx --demo",
     "wide-glyphs": "tsx wide-glyphs/index.tsx",
     "mouse": "tsx mouse/index.tsx",
+    "scrollbar-preview": "tsx scrollbar-preview/index.tsx",
     "compose-simulator": "tsx compose-simulator/main.tsx"
   },
   "dependencies": {
