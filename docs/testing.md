@@ -38,6 +38,10 @@ The examples use vitest; nothing here depends on it.
 
 A key handler runs synchronously, but the repaint is coalesced into a microtask.
 
+- State updates made outside the tree alongside key delivery (a host layer
+  claiming keys around the tree's routing) belong under `app.flushSync(fn)` —
+  otherwise they land on the Scheduler's macrotask and `flush()` reads a stale
+  frame. See [Quitting, and work after the UI is gone](app.md#quitting-and-work-after-the-ui-is-gone).
 - `await flush()` — drains microtasks. Enough after a `press` whose handler only
   calls `setState`.
 - `await flushAsync(backend)` — also lets effects and their follow-up renders

@@ -206,6 +206,14 @@ export interface RenderHandle {
   selectLine(x: number, y: number): string;
   /** Drop whatever is selected — the same thing `useApp().clearSelection()` does. */
   clearSelection(): void;
+  /** Run `fn` with pending React work flushed around it — the synchronous half
+   *  of a key's contract, from outside the tree. A `useInput` handler's state
+   *  updates land before the dispatch returns; anything outside React that acts
+   *  alongside key delivery (a host layer claiming keys around the tree's
+   *  routing) runs its callbacks here and gets the same guarantee. The repaint
+   *  still defers to a microtask, so `flush()` is all a caller needs afterwards.
+   *  Returns what `fn` returned. See docs/app.md (outside the tree). */
+  flushSync<R>(fn: () => R): R;
   /** Whether the terminal is light or dark, as of now — the same answer
    *  `useApp().colorScheme` gives inside the tree. See docs/app.md (the color
    *  scheme). */
@@ -648,6 +656,11 @@ export async function render(
     selectWord,
     selectLine,
     clearSelection,
+    flushSync<R>(fn: () => R): R {
+      let out: unknown;
+      root.flushSync(() => { out = fn(); });
+      return out as R;
+    },
     get colorScheme() { return colorScheme(); },
     unmount() {
       if (unmounted) return;

@@ -29,6 +29,12 @@ process.exit(0);
   summary, flush a file or set an exit code. It resolves with the value passed to
   `exit(value)`, or `undefined` for a plain unmount, and also after a handled
   error (the error itself goes to `onError`).
+- `app.flushSync(fn)` runs `fn` with pending React work flushed around it and
+  returns what `fn` returned — the synchronous half of a key's contract for code
+  outside the tree. A key handler's state updates land before the dispatch
+  returns; a layer that claims keys ahead of the tree (wrapping the backend's
+  `onKey`) runs its callbacks here for the same guarantee. The repaint still
+  defers to a microtask, so `flush()` is all a test needs afterwards.
 - Inside a component, `useApp().exit(value?)` quits. It is safe to call from a
   key handler or an effect:
 
