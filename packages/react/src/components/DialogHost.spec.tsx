@@ -12,6 +12,35 @@ import { Text } from './base/Text.js';
 import { Button } from './Button.js';
 
 describe('DialogHost stack', () => {
+  test('onOpenCountChange says how many dialogs are open — and nothing at mount with none', async () => {
+    const backend = new TestBackend(20, 5);
+    const counts: number[] = [];
+    let openD!: <T>(el: ReactNode) => Promise<DialogResult<T>>;
+    let api: DialogResultApi | null = null;
+    function Host() {
+      const { openDialog } = useDialogHost();
+      openD = openDialog;
+      return createElement('flowtty-box', { width: 20, height: 5 });
+    }
+    function Capture() {
+      api = useDialog();
+      return null;
+    }
+    const handle = await render(
+      createElement(DialogHost, { onOpenCountChange: (n: number) => counts.push(n) }, createElement(Host)),
+      backend,
+    );
+    await flushAsync(backend);
+    expect(counts).toEqual([]);
+    openD(createElement(Capture));
+    await flushAsync(backend);
+    expect(counts).toEqual([1]);
+    api!.done('ok');
+    await flushAsync(backend);
+    expect(counts).toEqual([1, 0]);
+    handle.unmount();
+  });
+
   test('two consecutive openDialog calls stack instead of cancelling', async () => {
     // First openDialog returns a promise that does NOT resolve when second opens.
     // The first dialog stays alive (its promise is unresolved).

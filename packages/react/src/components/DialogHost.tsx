@@ -1,5 +1,5 @@
 import React from 'react';
-import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_BORDER_STYLE } from '@flowtty/core';
 import { Box } from './base/Box.js';
 import { InputContext, createMutedSource, type InputSource } from '../context/inputContext.js';
@@ -31,6 +31,10 @@ export interface DialogHostProps {
   /** Dim everything behind an open floating dialog. Default false; a dialog can
    *  override it with `openDialog(el, { backdrop })`. */
   backdrop?: boolean;
+  /** Called whenever the number of open dialogs changes — a layer outside the
+   *  tree (a host's key path) can then know a popup is up and keep its own
+   *  global handling out from under it. Not called at mount with none open. */
+  onOpenCountChange?: (open: number) => void;
 }
 
 // Where an anchored dialog goes: under the anchor when `wanted` rows fit there
@@ -57,6 +61,15 @@ export function DialogHost(props: DialogHostProps): ReactNode {
   const terminal = useTerminalSize();
   const [stack, setStack] = useState<PendingDialog[]>([]);
   const nextId = useRef(0);
+  // The count reported on its changes, never at mount with none open.
+  const lastCount = useRef(0);
+  const reportCount = props.onOpenCountChange;
+  useEffect(() => {
+    if (lastCount.current !== stack.length) {
+      lastCount.current = stack.length;
+      reportCount?.(stack.length);
+    }
+  }, [stack.length, reportCount]);
   // Per-entry result API, memoized by dialog id so a dialog's { done, cancel }
   // keeps a stable identity across host re-renders (avoids re-rendering dialog
   // content on every stack change via DialogResultContext).
