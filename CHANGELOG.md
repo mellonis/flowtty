@@ -8,6 +8,22 @@ released together.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.
 
+## Unreleased
+
+### Added
+
+- **The scrollbar's look is a prop.** `scrollbar` on `<ScrollBox>` and
+  `<ScrollList>` takes a look object next to `true` — the thumb and track
+  glyphs (`thumb`, `track`) and each one's brightness (`thumbDim`, `trackDim`).
+  A glyph must be one narrow cell; a wider or multi-cluster one falls back to
+  the default.
+
+### Changed
+
+- **The default scrollbar thumb is dimmed,** matching its track. The bar as
+  shipped was a bright `█` over a dim `│`, which read heavier than the content
+  it serves.
+
 ## 1.0.0-alpha.45 — 2026-12-05
 
 ### Fixed
