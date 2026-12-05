@@ -15,8 +15,8 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
 - **The scrollbar's look is a prop.** `scrollbar` on `<ScrollBox>` and
   `<ScrollList>` takes a look object next to `true` — the thumb and track
   glyphs (`thumb`, `track`) and each one's brightness (`thumbDim`, `trackDim`).
-  A glyph must be one narrow cell; a wider or multi-cluster one falls back to
-  the default.
+  A glyph is clipped to its first grapheme and painted only when it fills
+  exactly one cell; otherwise the default glyph is used.
 
 ### Changed
 

@@ -17,8 +17,9 @@ export interface ScrollBoxHandle {
   scrollToEnd(): void;
 }
 
-/** The bar's glyphs and brightness. One narrow cell per glyph; anything wider
- *  falls back to the default glyph. Unset fields take the default look. */
+/** The bar's glyphs and brightness. Each glyph is clipped to its first
+ *  grapheme and painted only when it fills one narrow cell, otherwise the
+ *  default glyph is used. Unset fields take the default look. */
 export interface ScrollbarLook {
   thumb?: string;
   track?: string;
@@ -29,8 +30,8 @@ export interface ScrollbarLook {
 const DEFAULT_LOOK: Required<ScrollbarLook> = { thumb: '█', track: '│', thumbDim: true, trackDim: true };
 
 // A glyph the bar can paint: its first cluster, and only when that cluster is
-// exactly one cell wide — a wide or multi-cluster glyph would break the
-// one-column geometry the padding column, selection and hit-testing rely on.
+// exactly one cell wide — painting anything else would break the one-column
+// geometry the padding column, selection and hit-testing rely on.
 function cellGlyph(glyph: string | undefined, fallback: string): string {
   const cluster = glyph === undefined ? undefined : graphemes(glyph)[0];
   return cluster !== undefined && clusterWidth(cluster) === 1 ? cluster : fallback;
@@ -76,8 +77,9 @@ export interface ScrollBoxProps
   /** Draw a scrollbar in the right-hand column while the content overflows.
    *  `true` (or the bare prop) draws the default bar — a dimmed `█` thumb over
    *  a dimmed `│` track — and `{ thumb, track, thumbDim, trackDim }` changes
-   *  the glyphs and each one's brightness. One narrow cell per glyph; a wider
-   *  or multi-cluster glyph falls back to the default. */
+   *  the glyphs and each one's brightness. Each glyph is clipped to its first
+   *  grapheme and painted only when it fills exactly one cell, otherwise the
+   *  default glyph is used. */
   scrollbar?: boolean | ScrollbarLook;
   ref?: Ref<ScrollBoxHandle>;
 }

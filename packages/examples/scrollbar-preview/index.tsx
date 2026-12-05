@@ -1,9 +1,11 @@
-// Scrollbar variants on a real terminal — feel the bar against real content.
+// Scrollbar variants on a real terminal — the screen that chose the shipped
+// look.
 //   npm run scrollbar-preview          (from the repo root)
 //
-// A throwaway preview for deciding the scrollbar's look: the shipped bar is
-// preset 1 ("today"), preset 2 is the same bar with a dimmed thumb. Keys are
-// listed in the help bar; q quits. See app.tsx for what is being previewed.
+// A throwaway preview built to decide the scrollbar's look: preset 2
+// ("dimmed") is what `<ScrollBox scrollbar>` now draws by default, and preset 1
+// ("today") is the bar it replaced. Keys are listed in the help bar; q quits.
+// See app.tsx for what is on screen.
 import React from 'react';
 import { render } from '@flowtty/react';
 import { TtyBackend } from '@flowtty/tty-backend';

@@ -242,7 +242,7 @@ layout leaves, so the app never adds up sibling heights to know how many rows fi
 | `onMetrics` | Content / viewport heights changed — for a "↑ more" hint, or a host that clamps its own `offset`. |
 | `isActive` | Handle PgUp / PgDn and the wheel (default `true`). The wheel only counts while the pointer is over the box. |
 | `wheelStep`, `pageStep` | Rows per wheel notch (default 3; a flick's key carries a `count` of notches and scrolls that many at once) and per PgUp/PgDn (default: viewport height − 1). |
-| `scrollbar` | Draw a thumb in the right-hand column while the content overflows. The bare prop (or `true`) draws the default bar — a dimmed `█` thumb over a dimmed `│` track. `{ thumb, track, thumbDim, trackDim }` changes the glyphs and each one's brightness: one narrow cell per glyph, and a wider or multi-cluster glyph falls back to the default. |
+| `scrollbar` | Draw a thumb in the right-hand column while the content overflows. The bare prop (or `true`) draws the default bar — a dimmed `█` thumb over a dimmed `│` track. `{ thumb, track, thumbDim, trackDim }` changes the glyphs and each one's brightness: each glyph is clipped to its first grapheme and painted only when it fills exactly one cell, otherwise the default glyph is used. |
 | `ref` | `scrollTo(offset)`, `scrollToStart()`, `scrollToEnd()`. |
 
 A `<ScrollBox>` keeps the focused component in view: when the user moves

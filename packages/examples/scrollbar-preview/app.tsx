@@ -1,13 +1,13 @@
 // The scrollbar-preview screen; index.tsx mounts it on a TtyBackend.
 //
-// What is being previewed: the production bar (ScrollBox's `Scrollbar`)
-// hard-codes a bright thumb '█' over a dim track '│'. This screen paints the
-// same bar — same thumb math — from a look object instead: thumb glyph, track
-// glyph, and a dim flag for each, the shape of the proposed
-// `scrollbar={{ thumb, track, thumbDim, trackDim }}`. The strip on top shows
-// every preset's bar side by side on the SAME scroll position, so the looks
-// can be compared at a glance; the pane below runs one of them over long
-// real-looking content, where the look is actually judged.
+// What it shows: the bar painted from a look object — thumb glyph, track
+// glyph, and a dim flag for each — the `scrollbar={{ thumb, track, thumbDim,
+// trackDim }}` shape this screen existed to choose, and the prop `<ScrollBox>`
+// and `<ScrollList>` now take. The strip on top shows every preset's bar side
+// by side on the SAME scroll position, so the looks can be compared at a
+// glance; the pane below runs one of them over long real-looking content,
+// where the look is actually judged. The bar here is a local copy of the
+// production thumb math (`barCells`), kept while this app is a throwaway.
 //
 // Keys: [1-8] preset · [ ] prev/next · d thumb dim · t track dim · g/G glyph ·
 //       space auto-scroll · ↑↓ home end PgUp PgDn wheel scroll · q quit.
@@ -32,9 +32,10 @@ const TRACK_GLYPHS = ['│', '·', '⋮', '░', '⠂', '┆'];
 
 interface Preset extends BarLook { name: string }
 
-// The bar as shipped, the same bar with the thumb dimmed (why this screen
-// exists), and the candidates from the discussion: half block, dots, halftone
-// and braille. The dim flag is a knob of its own — that is the point.
+// The bar as it used to ship (bright thumb), the shipped default (the thumb
+// dimmed — this screen is why), and the candidates from the discussion: half
+// block, dots, halftone and braille. The dim flag is a knob of its own — that
+// is the point.
 const PRESETS: Preset[] = [
   { name: 'today',    thumb: '█', track: '│', thumbDim: false, trackDim: true },
   { name: 'dimmed',   thumb: '█', track: '│', thumbDim: true,  trackDim: true },
