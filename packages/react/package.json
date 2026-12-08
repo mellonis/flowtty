@@ -1,6 +1,6 @@
 {
   "name": "@flowtty/react",
-  "version": "1.0.0-alpha.46",
+  "version": "1.0.0-alpha.47",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -40,7 +40,7 @@
     "react": "^19.3.0"
   },
   "dependencies": {
-    "@flowtty/core": "1.0.0-alpha.46"
+    "@flowtty/core": "1.0.0-alpha.47"
   },
   "devDependencies": {
     "@types/react-reconciler": "^0.33.0",
