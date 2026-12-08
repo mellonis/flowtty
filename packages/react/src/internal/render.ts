@@ -167,7 +167,7 @@ function frameRect(buffer: Buffer): { left: number; top: number; width: number; 
 }
 
 export interface RenderHandle {
-  /** Unmount the tree and restore the terminal. Idempotent. */
+  /** Restore the terminal, then unmount the tree. Idempotent. */
   unmount(): void;
   /**
    * Resolves once the app is gone and the backend has restored the terminal —
@@ -655,13 +655,20 @@ export async function render(
       // Block a later error path from re-running teardown on an already-torn tree.
       cleanedUp = true;
       // abort() is the teardown trigger: it releases the listeners (via the
-      // signal) and lets user async/timers bail before we unmount + dispose.
+      // signal) and lets user async/timers bail before we dispose + unmount.
       abortController.abort();
       // dispose() may call an app's onHoverChange(false); that must not stop
-      // the unmount + terminal restore that follow.
+      // the terminal restore + unmount that follow.
       try { mouse?.dispose(); } catch { /* ignore — an app callback must not block teardown */ }
-      root.unmount();
+      // The restore (alt screen, cursor, mouse reporting, bracketed paste, kitty
+      // keyboard) is written BEFORE the tree unwinds: the cleanups may run for as
+      // long as the app's shutdown takes, SIGKILL — which no in-process handler
+      // can take — must find the terminal already clean, and the error path
+      // guards its stderr the same way. resolveExit is last: waitUntilExit
+      // resolves once the app is gone AND the terminal is restored, so a waiter
+      // printing a summary runs after both.
       backend.dispose?.();
+      root.unmount();
       resolveExit(exitResult);
     },
   };

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { describe, test, expect } from 'vitest';
 import { render } from './render.js';
 import { Text } from '../components/base/Text.js';
@@ -22,6 +22,24 @@ describe('render() lifecycle', () => {
     app.unmount();
     await done;
     expect(backend.events).toEqual(['dispose', 'resolved']);
+  });
+
+  test('unmount restores the terminal before the tree cleanups run', async () => {
+    // dispose() is the terminal restore (alt screen, cursor, mouse reporting,
+    // bracketed paste, kitty keyboard); the tree's cleanups may run for as long
+    // as the app's shutdown takes, and a SIGKILL in that window must not find
+    // the terminal still dirty.
+    const order: string[] = [];
+    const backend = new SpyBackend(10, 1);
+    const originalDispose = backend.dispose.bind(backend);
+    backend.dispose = () => { order.push('dispose'); originalDispose(); };
+    function App() {
+      useEffect(() => () => { order.push('cleanup'); }, []);
+      return <Text>hi</Text>;
+    }
+    const app = await render(<App />, backend);
+    app.unmount();
+    expect(order).toEqual(['dispose', 'cleanup']);
   });
 
   test('waitUntilExit called after the app is gone resolves immediately', async () => {

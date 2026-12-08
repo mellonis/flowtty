@@ -8,6 +8,21 @@ released together.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.
 
+## Unreleased
+
+### Fixed
+
+- **A termination signal restores the terminal before the tree unwinds.**
+  `unmount()` writes the backend's restore (alt screen, cursor, mouse
+  reporting, bracketed paste, kitty keyboard protocol) before the React
+  tree's cleanups run — the order the error path already had. The cleanups of
+  a host that shuts processes down on exit can run for a while, and SIGKILL
+  cannot be handled in process at all, so the restore is written first: a
+  supervisor that force-kills a busy teardown no longer leaves the terminal on
+  the alt screen with mouse reporting and the kitty keyboard protocol on.
+  `waitUntilExit()` still resolves once the app is gone and the terminal is
+  restored. Pinned in `signals.spec.tsx` and `exit.spec.tsx`.
+
 ## 1.0.0-alpha.46 — 2026-12-05
 
 ### Added

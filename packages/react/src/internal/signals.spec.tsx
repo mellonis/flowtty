@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { afterEach, describe, test, expect, vi } from 'vitest';
 import { render } from './render.js';
 import { Text } from '../components/base/Text.js';
@@ -33,6 +33,27 @@ describe('render() and termination signals', () => {
       expect(process.listenerCount(signal)).toBe(0);
     });
   }
+
+  test('the terminal is restored before the tree unwinds — dispose runs before the cleanups', async () => {
+    // The restore sequences ride on dispose() and SIGKILL cannot be handled in
+    // process: a teardown that runs them after the cleanups leaves the window
+    // open for the whole length of the tree's unwinding.
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const order: string[] = [];
+    const backend = new SpyBackend(10, 1);
+    const originalDispose = backend.dispose.bind(backend);
+    backend.dispose = () => { order.push('dispose'); originalDispose(); };
+    function App() {
+      useEffect(() => () => { order.push('cleanup'); }, []);
+      return <Text>hi</Text>;
+    }
+    await render(<App />, backend);
+
+    process.emit('SIGTERM', 'SIGTERM');
+
+    expect(order).toEqual(['dispose', 'cleanup']);
+    kill.mockRestore();
+  });
 
   test('unmount releases the signal handlers', async () => {
     const before = process.listenerCount('SIGTERM');
