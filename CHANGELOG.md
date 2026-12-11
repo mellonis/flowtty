@@ -8,6 +8,22 @@ released together.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.
 
+## 1.0.0-alpha.48 — 2026-12-11
+
+### Added
+
+- **`RenderHandle.flushSync(fn)` — the synchronous half of a key's contract,
+  outside the tree.** A `useInput` handler's state updates land before the
+  dispatch returns and only the repaint defers; with this hatch code outside
+  React that acts alongside key delivery — a host layer claiming keys around
+  a composing layer's routing, wrapping the backend's `onKey` — runs its
+  callbacks and gets the same guarantee: no Scheduler-late state, no stale
+  frame. Returns what `fn` returned. Pinned in `flushSync.spec.tsx`.
+- **`DialogHost` says how many dialogs are open.** `onOpenCountChange` reports
+  the stack's size whenever it changes — never at mount with none open. A
+  layer outside the tree can then keep its global key handling out from under
+  someone else's popup. Pinned in `DialogHost.spec.tsx`.
+
 ## 1.0.0-alpha.47 — 2026-12-08
 
 ### Fixed
