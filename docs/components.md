@@ -13,8 +13,10 @@ The building blocks beyond `<Box>` and `<Text>`. Forms, focus and buttons are in
 - [TextArea](#textarea)
 - [Table](#table)
 - [Markdown](#markdown)
-- [Link](#link)
 - [Canvas](#canvas)
+- [Sparkline](#sparkline)
+- [Chart](#chart)
+- [Link](#link)
 - [Tabs](#tabs)
 - [Spinner](#spinner)
 - [Shimmer](#shimmer)
@@ -788,6 +790,61 @@ still mounted, so a field keeps its text and a list its scroll offset across a
 switch, while layout, paint and hit-testing skip them, and the hidden subtree
 is out of focus and input (`useFocus` does not register there; its `useInput`
 is muted). A child with no key, or a key that names no tab, is always shown.
+
+## Sparkline
+
+A one-line chart: one block per value, eight heights — `▁▂▃▄▅▆▇█`.
+
+```tsx
+import { Sparkline } from '@flowtty/react';
+
+<Box flexDirection="row"><Box dim>build </Box><Sparkline values={[2, 3, 3, 7, 9, 6]} color="cyan" /></Box>
+// build ▁▂▂▅▆▄
+```
+
+`values` — the series; one cell each. `width` — cap the cells: a longer series is
+bucketed, the peak of each bucket kept. `min` / `max` — the scale; unset it is
+the series' own range, so two sparklines share one scale only when both are
+given (`min={0} max={100}` for percentages). A flat series sits mid-height
+(`▄`), never at the floor. `color` — the blocks' ink; unset, the surrounding
+ink. No axes and no labels — a `<Chart>` is the one with those.
+
+## Chart
+
+A line chart on `<Canvas draw>`: axes, tick labels and the plot, sized from
+the content rect inside `draw` — no `onLayout` round trip.
+
+```tsx
+import { Chart } from '@flowtty/react';
+
+<Chart width={52} height={10} border="round" series={[{ data, color: 'cyan' }]}
+  yLabel={(v) => v.toFixed(1)} xLabels={['t0', 't1', 't2']} />
+// ╭──────────────────────────────────────────────────╮
+// │ 1.0│        ⡠⠊⠢⡀                    ⡔⠑⡄        │
+// │    │      ⢀⠔⠁  ⠈⠑⢄                ⢠⠊  ⠈⠢⡀      │
+// │    │     ⡰⠁       ⠑⠢⣀            ⡔⠁     ⠘⢄     │
+// │    │   ⢠⠊            ⠑⠤⡀       ⡠⠊         ⠑⡄   │
+// │    │ ⢀⠔⠁               ⠈⠢⣀   ⢀⠎            ⠈⠢⡀ │
+// │ 0.0│⡠⠃                    ⠑⢄⠔⠁               ⠘⢄│
+// │    └t0───────────────────t1──────────────────t2│
+// ╰──────────────────────────────────────────────────╯
+```
+
+`series` — the data (`{ data, color? }`); the first series is plotted — one
+cell carries one foreground, so a second series in the same cell shares its
+colour (a braille chart is for one line at a time). `min` / `max` — the y
+domain; unset it is the data's own range. `yLabel` — format a y tick; given,
+the plot gets a `│` axis and the labels left of it, and the domain's top and
+bottom are labelled; unset, the plot fills the whole box. `xLabels` — a `└`
+row under the plot with the labels spaced across it. `braille` — a dot grid of
+2×4 dots per cell, 8× the cell resolution (default `true`); `false` draws one
+`•` per cell. `axisColor` — ink of the axis and labels (default dim).
+
+Braille limits: one colour per cell (the 8 dots share the foreground), and
+the glyphs are not meaningful text — set `selectable={false}` on the chart
+box if a drag over it should copy nothing. Consecutive samples are connected
+through every dot between them (the `line` of `brailleGrid` in `@flowtty/core`
+is what `Chart` draws with), so a slope never leaves a gap.
 
 ## Link
 

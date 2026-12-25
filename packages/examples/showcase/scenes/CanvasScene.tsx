@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Box, Text, Canvas } from '@flowtty/react';
+import { Box, Text, Canvas, Sparkline, Chart } from '@flowtty/react';
 import { useTempo } from '../tempo.js';
 
 /**
- * `<Canvas draw>` in the showcase: a sine curve painted cell by cell into the
- * box's content rect — axes, gridline and a moving point. The plot reads its
- * size inside `draw` (`s.width` / `s.height`), so there is no onLayout round
- * trip: the same draw call works at any size.
+ * The drawing scene of the showcase: the raw `<Canvas draw>` hook (a sine
+ * painted cell by cell, its size read inside `draw`), then the two components
+ * built on it — `<Sparkline>` (one line of blocks) and `<Chart>` (axes + a
+ * connected braille dot grid) — one step, F9.
  */
 export function CanvasScene() {
   const tempo = useTempo();
@@ -16,12 +16,16 @@ export function CanvasScene() {
     return () => clearInterval(t);
   }, [tempo]);
 
-  const W = 62, H = 14;
+  const W = 62;
+  // The chart's series: a sine sampled once per phase step, so the braille
+  // curve moves on the same clock as the raw plot above it.
+  const chartData = Array.from({ length: 40 }, (_, i) => Math.sin(i / 5 + phase / 3));
+  const sparkData = Array.from({ length: 24 }, (_, i) => Math.sin(i / 3 + phase / 2));
   return (
     <Box flexDirection="column" flexGrow={1} flexShrink={1} gap={1}>
       <Box flexDirection="column" border="round" borderTitle=" <Canvas draw> " paddingX={1} width={W}>
-        <Canvas width={W - 4} height={H - 2} draw={(s) => {
-          const yAxis = 4;                       // " 1.0 │"
+        <Canvas width={W - 4} height={7} draw={(s) => {
+          const yAxis = 4;                       // " 1 │"
           const plotW = s.width - yAxis - 1;
           const mid = Math.floor((s.height - 1) / 2);
           const halfH = Math.max(1, Math.floor(s.height / 2) - 1);
@@ -51,7 +55,21 @@ export function CanvasScene() {
           s.text(s.width - label.length - 1, 0, label, { dim: true });
         }} />
       </Box>
-      <Text dim>cell by cell: axes, gridline, sine · the size is in hand inside draw() — no onLayout, no second frame</Text>
+      <Box flexDirection="column" border="round" borderTitle=" <Sparkline> " paddingX={1} width={W}>
+        <Box flexDirection="row">
+          <Text dim>build </Text>
+          <Sparkline values={sparkData} min={-1} max={1} color="cyan" />
+          <Text dim>  (-1..1)</Text>
+        </Box>
+      </Box>
+      <Box flexDirection="column" border="round" borderTitle=" <Chart> braille " paddingX={1} width={W}>
+        <Chart width={W - 4} height={6}
+          series={[{ data: chartData, color: phase % 8 < 4 ? 'cyan' : 'green' }]}
+          min={-1} max={1}
+          yLabel={(v) => v.toFixed(1)}
+          xLabels={['t0', 't1']} />
+      </Box>
+      <Text dim>one step: the raw hook, then Sparkline (blocks) and Chart (axes + connected braille) built on it</Text>
     </Box>
   );
 }

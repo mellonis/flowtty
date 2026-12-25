@@ -143,14 +143,31 @@ describe('showcase', () => {
     app.unmount();
   }, 20000);
 
-  test('canvas: the draw hook paints the plot and reads its size in hand', async () => {
+  test('canvas: the draw hook, then <Sparkline> and <Chart> on the same step', async () => {
     const { frame, app } = await playScene('canvas');
+    // The raw hook — its size read inside draw().
     expect(frame).toContain('draw() sees');
-    expect(frame).toContain('•');          // the curve's points
-    expect(frame).toContain('●');          // the moving head
-    expect(frame).toContain('│');          // the y axis
+    expect(frame).toContain('•');          // the raw plot's points
+    expect(frame).toContain('●');          // its moving head
+    // Built on it, in the same scene: the sparkline (blocks) and the chart.
+    expect(frame).toContain('<Canvas draw>');
+    expect(frame).toContain('<Sparkline>');
+    expect(frame).toMatch(/[▁▂▃▄▅▆▇█]{10,}/);   // the block series
+    expect(frame).toContain('<Chart> braille');
+    expect(frame).toMatch(/[\u2800-\u28ff]{2,}/);   // the braille curve
+    expect(frame).toContain('1.0│');
+    expect(frame).toContain('└t0');
     app.unmount();
   }, 20000);
+
+  test('dino: the autopilot jumps, scores, and the canvas shows the ground and the sprite', async () => {
+    const { frame, app } = await playScene('dino');
+    expect(frame).toContain('score ');
+    expect(frame).toMatch(/HI \d{5} +\d{5}/);   // the score line, top-right of the canvas
+    expect(frame).toMatch(/─{20,}/);      // the ground line
+    expect(frame).toMatch(/[█]{3}/);       // the dino sprite
+    app.unmount();
+  }, 30000);
 
   test('snake: the autopilot scores on its own', async () => {
     const { frame, app } = await playScene('snake');
@@ -227,7 +244,7 @@ describe('showcase', () => {
     expect(inner.lastFrame).toContain('New project');
     await play(backend, [press('p', { ctrl: true }), press('p', { ctrl: true })], { speed: Infinity });
     await flushAsync(inner);
-    expect(inner.lastFrame).toContain('draw() sees'); // wrapped around to the last scene (canvas)
+    expect(inner.lastFrame).toContain('the dino is jumping on its own'); // wrapped around to the last scene (dino)
     app.unmount();
   });
 });

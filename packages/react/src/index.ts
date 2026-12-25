@@ -74,6 +74,8 @@ export { charWidth, graphemes, clusterWidth, stringWidth, fitClusters, prevGraph
 export { Title } from './components/Title.js';
 export { HRule } from './components/HRule.js';
 export { Canvas, type CanvasProps } from './components/Canvas.js';
+export { Sparkline, type SparklineProps } from './components/Sparkline.js';
+export { Chart, type ChartProps, type ChartSeries } from './components/Chart.js';
 export { HelpBar } from './components/HelpBar.js';
 export { Menu, type MenuItem, type MenuProps } from './components/Menu.js';
 export { Spinner, type SpinnerProps, type SpinnerType } from './components/Spinner.js';

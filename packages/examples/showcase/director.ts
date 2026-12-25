@@ -112,14 +112,27 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 export async function play(backend: ScriptedBackend, steps: readonly Step[], opts: DirectorOptions = {}): Promise<void> {
   const speed = opts.speed ?? 1;
   const scaled = (ms: number): number => (speed === Infinity ? 0 : ms / speed);
+  const aborted = (): boolean => opts.signal?.aborted === true;
+  // The gate pauses playback between keys; it must not outlive the signal — a
+  // tour paused by a real key while the app quits (Ctrl+Q) would otherwise
+  // await a gate nobody resolves, and the top-level await never settles.
+  const pass = async (): Promise<void> => {
+    const g = opts.gate?.();
+    if (g === undefined || aborted()) return;
+    if (opts.signal === undefined) { await g; return; }
+    await Promise.race([
+      g,
+      new Promise<void>((resolve) => { opts.signal!.addEventListener('abort', () => resolve(), { once: true }); }),
+    ]);
+  };
   // Even at infinite speed, yield after every key: state updates land
   // synchronously, but the repaint is a microtask and timers need a turn.
-  const beat = async (ms: number): Promise<void> => { await sleep(scaled(ms)); await opts.gate?.(); };
-  const aborted = (): boolean => opts.signal?.aborted === true;
+  const beat = async (ms: number): Promise<void> => { await sleep(scaled(ms)); await pass(); };
 
   for (const step of steps) {
     if (aborted()) return;
-    await opts.gate?.();
+    await pass();
+    if (aborted()) return;
     switch (step.kind) {
       case 'wait':
         await beat(step.ms);

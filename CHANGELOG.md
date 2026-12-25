@@ -12,6 +12,20 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
 
 ### Added
 
+- **`<Sparkline>`** — a one-line chart: one block per value, eight heights
+  (`▁▂▃▄▅▆▇█`), scaled to its own `min`..`max` unless given, `width` buckets a
+  longer series keeping each bucket's peak, `color` inks it. A flat series
+  sits mid-height (`▄`).
+
+- **`<Chart>`** — a line chart on `<Canvas draw>`: axes and tick labels
+  (`yLabel`, `xLabels`), the y domain (`min`/`max`) and the plot. The plot is a
+  **braille** dot grid (2×4 dots per cell, 8× the cell resolution; `braille={false}`
+  draws one `•` per cell), and consecutive samples are connected through every
+  dot between them — a slope never leaves a gap. Sized from the content rect in
+  `draw`: no `onLayout` round trip. One series's colour is drawn (one cell, one
+  foreground). Backed by the new `brailleGrid` in `@flowtty/core` (`dot`,
+  connected `line`, `lines`, `filled`), exported for other chart shapes.
+
 - **`<Canvas>` and `onPaint` — draw a box cell by cell.** `BoxProps.onPaint` hands
   the box's content rect as a `PaintSurface` (`width`, `height`, `set`, `fill`,
   `text`, `get`), called on every paint after the box's own background, border

@@ -78,6 +78,11 @@ export const SCRIPT: Record<string, Step[]> = {
   canvas: [
     press('f9'), waitFor('draw() sees'), wait(2200),
   ],
+  dino: [
+    press('f10'), waitFor('score 4', 30000), wait(800),
+    press(' '), waitFor('manual', 3000), wait(600),
+    press('a'), waitFor('autopilot', 3000), wait(700),
+  ],
 };
 
 export const FULL_SCRIPT: Step[] = Object.values(SCRIPT).flat();

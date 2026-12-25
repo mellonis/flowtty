@@ -1,9 +1,11 @@
 import React, { useEffect, useReducer } from 'react';
-import { Box, Text, useInput, type Color } from '@flowtty/react';
+import { Box, Text, Canvas, useInput, type Color } from '@flowtty/react';
 import { useTempo } from '../tempo.js';
 import { H, W, newGame, step, type Dir } from './snake.js';
 
 type Kind = 'empty' | 'body' | 'head' | 'food';
+// One board cell is two terminal cells wide: a block for the snake, a dot and
+// a space for the empty cell, the diamond and a space for the food.
 const LOOK: Record<Kind, { text: string; color?: Color; dim?: boolean }> = {
   empty: { text: '· ', dim: true },
   body: { text: '██', color: 'green' },
@@ -38,20 +40,16 @@ export function SnakeScene() {
         <Text dim>{game.auto ? 'the snake is steering itself — an arrow key takes over' : 'you are steering — press a to let it play'}</Text>
       </Box>
       <Box flexDirection="column" border="round" borderTitle=" snake — a ticker, fast input, a frame diff ">
-        {Array.from({ length: H }, (_, y) => {
-          // Merge neighbouring cells of one kind into a single <Text>: fewer nodes per row.
-          const runs: { kind: Kind; n: number }[] = [];
-          for (let x = 0; x < W; x++) {
-            const k = kind(x, y);
-            const last = runs[runs.length - 1];
-            if (last && last.kind === k) last.n++; else runs.push({ kind: k, n: 1 });
+        {/* The board, cell by cell: one write per board cell (2 terminal cells
+            each) — no per-row runs, no text nodes to reconcile. */}
+        <Canvas width={W * 2} height={H} draw={(s) => {
+          for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+              const look = LOOK[kind(x, y)];
+              s.text(x * 2, y, look.text, { color: look.color, dim: look.dim });
+            }
           }
-          return (
-            <Box key={y} flexDirection="row">
-              {runs.map((r, i) => <Text key={i} color={LOOK[r.kind].color} dim={LOOK[r.kind].dim}>{LOOK[r.kind].text.repeat(r.n)}</Text>)}
-            </Box>
-          );
-        })}
+        }} />
       </Box>
     </Box>
   );

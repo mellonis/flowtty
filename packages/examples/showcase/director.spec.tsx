@@ -69,6 +69,22 @@ describe('showcase director', () => {
     app.unmount();
   });
 
+  test('a paused tour ends when the signal aborts — the gate does not hang the play', async () => {
+    const inner = new TestBackend(30, 3);
+    const backend = new ScriptedBackend(inner);
+    const app = await render(<Probe />, backend);
+    const abort = new AbortController();
+    // A gate that never resolves: paused and nobody presses play again.
+    const playing = play(backend, [type('ab')], { speed: Infinity, gate: () => new Promise<void>(() => {}), signal: abort.signal });
+    await flushAsync(inner);
+    abort.abort();
+    await expect(Promise.race([
+      playing.then(() => 'done'),
+      new Promise((resolve) => setTimeout(() => resolve('hung'), 500)),
+    ])).resolves.toBe('done');
+    app.unmount();
+  });
+
   test('the gate pauses playback between keys', async () => {
     const inner = new TestBackend(30, 3);
     const backend = new ScriptedBackend(inner);

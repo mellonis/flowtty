@@ -55,7 +55,7 @@ function Tour({ scenes, autopilot, copies }: { scenes: Scene[]; autopilot: Autop
     <Box width="100%" height="100%" justifyContent="center" alignItems="center">
       {/* overflow="hidden": whatever a scene does, it cannot draw over the frame or past it. */}
       <Box flexDirection="column" width={FRAME.width} height={FRAME.height} border="round" borderTitle=" flowtty showcase " paddingX={1} overflow="hidden">
-        <Box flexDirection="row" gap={2}>
+        <Box flexDirection="row" gap={1}>
           {scenes.map((s, i) => (
             <Text key={s.name} bold={i === index} color={i === index ? 'cyan' : undefined} dim={i !== index}>
               {`F${i + 1} ${s.name}`}

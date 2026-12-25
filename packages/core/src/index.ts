@@ -33,6 +33,7 @@ export type { VisualLine } from './visualLines.js';
 export { wrapText, wrapTextLines } from './wrap.js';
 export { splitVisualLines } from './visualLines.js';
 export { windowAround } from './windowAround.js';
+export { brailleGrid, type BrailleGrid } from './braille.js';
 export { charWidth } from './displayWidth.js';
 export { graphemes, clusterWidth, stringWidth, fitClusters, prevGrapheme, nextGrapheme, setWidthPolicy, widthPolicy } from './graphemes.js';
 export type { WidthPolicy } from './graphemes.js';
