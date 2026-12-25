@@ -4,7 +4,7 @@ import { wrapText, wrapTextLines, type WrapMode, type WrappedLine } from '../wra
 import { BORDER_CHARS } from './borders.js';
 import { layoutOf, type Rect } from './layout.js';
 import { contentRectOf, intersectRects, isScrollViewport, paddingRectOf, scrollStateOf } from './geometry.js';
-import { ownText, type Instance, type Container, type TextRun } from './host.js';
+import { ownText, type Instance, type Container, type PaintSurface, type TextStyle, type TextRun } from './host.js';
 
 export function paint(container: Container, width: number, height: number): Buffer {
   const buffer = new Buffer(width, height);
@@ -63,6 +63,59 @@ function setClipped(buffer: Buffer, x: number, y: number, char: string, style: S
     if (x + 1 >= clip.left + clip.width && clusterWidth(char) === 2) char = ' ';
   }
   buffer.set(x, y, char, style);
+}
+
+/** A box's `onPaint` surface: local coordinates into `rect`, clipped by `rect`
+ *  and the inherited `clip`, styles laid over `base`. */
+function paintSurfaceOf(buffer: Buffer, rect: Rect, clip: Rect | null, base: Style): PaintSurface {
+  const bounds = intersectRects(clip, rect);
+  // A TextStyle is the text vocabulary (`color`, `backgroundColor`); a Style
+  // is the cell's (`fg`, `bg`). A field left out of `style` keeps the base's.
+  const layOver = (style: TextStyle | undefined): Style => {
+    const out: Style = { ...base };
+    if (style === undefined) return out;
+    if (style.color !== undefined) out.fg = fgOf(style.color);
+    if (style.backgroundColor !== undefined) out.bg = style.backgroundColor;
+    if (style.bold !== undefined) out.bold = style.bold;
+    if (style.dim !== undefined) out.dim = style.dim;
+    if (style.underline !== undefined) out.underline = style.underline;
+    if (style.inverse !== undefined) out.inverse = style.inverse;
+    if (style.strikethrough !== undefined) out.strikethrough = style.strikethrough;
+    if (style.link !== undefined) out.link = style.link;
+    return out;
+  };
+  const put = (x: number, y: number, char: string, style?: TextStyle): void => {
+    if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return;
+    if (char === '') return;
+    // Sanitize controls — a TTY would act on them — and clamp a wide glyph
+    // that cannot fit in the last column, as the text painter does.
+    const cp = char.codePointAt(0)!;
+    let safe = cp < 0x20 || (cp >= 0x7f && cp < 0xa0) ? ' ' : char;
+    if (clusterWidth(safe) === 2 && x + 1 >= rect.width) safe = ' ';
+    setClipped(buffer, rect.left + x, rect.top + y, safe, layOver(style), bounds);
+  };
+  return {
+    width: rect.width,
+    height: rect.height,
+    set: put,
+    get: (x: number, y: number) => (
+      x < 0 || y < 0 || x >= rect.width || y >= rect.height
+        ? { char: ' ', style: {} }
+        : buffer.get(rect.left + x, rect.top + y)
+    ),
+    fill: (x: number, y: number, width: number, height: number, char = ' ', style?: TextStyle) => {
+      for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) put(x + col, y + row, char, style);
+    },
+    text: (x: number, y: number, text: string, style?: TextStyle) => {
+      let col = x;
+      for (const ch of graphemes(text)) {
+        const w = clusterWidth(ch);
+        if (w === 0) continue;
+        put(col, y, ch, style);
+        col += w;
+      }
+    },
+  };
 }
 
 /**
@@ -292,6 +345,24 @@ function paintInstance(
         }
         col += width;
       }
+    }
+  }
+
+  // 2a. The box's own paint hook: a per-cell surface over its content rect,
+  // after its background, border and text and before its children — a layer
+  // under them. Every write is clipped to the rect and to the inherited clip,
+  // and the style given is laid over the box's ink and ground. See
+  // docs/layout.md (drawing cell by cell).
+  if (!offscreen && inst.props.onPaint !== undefined) {
+    const content = contentRectOf(inst, box);
+    if (content.width > 0 && content.height > 0) {
+      const base: Style = textStyleOf(inst);
+      if (base.bg === undefined && effectiveBg !== undefined) base.bg = effectiveBg;
+      if (inst.props.color === undefined) {
+        const fg = fgOf(effectiveFg);
+        if (fg !== undefined) base.fg = fg;
+      }
+      inst.props.onPaint(paintSurfaceOf(buffer, content, clip, base));
     }
   }
 

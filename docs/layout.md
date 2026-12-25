@@ -157,6 +157,35 @@ Useful for media-style panels where you want a fixed shape regardless of contain
 
 Useful for tab panels, collapsible sections, and conditional UI where remounting would lose form state, scroll position, or other ephemeral state.
 
+## Drawing cell by cell
+
+`<Box onPaint>` (and its sugar, `<Canvas draw>`) hands a box its **content
+rect** as a `PaintSurface` and calls the hook on every paint:
+
+```tsx
+<Canvas width={40} height={10} border="single" draw={(s) => {
+  s.set(0, 0, '#');                       // one cell, local coordinates
+  s.fill(2, 0, 4, 1, '─');                // a run of one glyph
+  s.text(8, 0, 'axis');                 // cluster-aware text (wide glyphs)
+  s.set(1, 1, 'o', { color: 'cyan' });  // style laid over the box's own
+}} />
+```
+
+`s.width` / `s.height` are the rect's size (border and padding excluded), known
+inside the hook — a chart sizes itself there instead of measuring with
+`onLayout` and re-rendering. A write replaces what is under it: the box's own
+background, border and text are painted first (read them with `s.get`), the
+children last (a legend or a badge rides over the drawing). Every write is
+clipped to the rect and to the box's inherited clip, and a wide glyph that
+cannot fit its last column is blanked, never torn. The style given is a
+`TextStyle` (`color`, `backgroundColor`, `bold`, …); a field left out keeps
+the box's ink and ground. The hook runs per paint, not per frame — keep it
+cheap.
+
+This is the escape hatch for things that are not text: a scatter plot on a
+braille grid, a sparkline, a heat map. A chart that is only rows of text still
+belongs in `<Text>`; `onPaint` is for coordinates that do not map to rows.
+
 ## Size awareness
 
 Two complementary primitives for components that need to know their allocated space.

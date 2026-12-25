@@ -14,6 +14,7 @@ The building blocks beyond `<Box>` and `<Text>`. Forms, focus and buttons are in
 - [Table](#table)
 - [Markdown](#markdown)
 - [Link](#link)
+- [Canvas](#canvas)
 - [Tabs](#tabs)
 - [Spinner](#spinner)
 - [Shimmer](#shimmer)
@@ -723,6 +724,35 @@ return <Markdown onCodeBlocks={setBlocks}>{reply}</Markdown>;
 
 Getting the text onto the system clipboard is the app's business — an OSC 52
 write, `pbcopy`, whatever the host prefers. `<Markdown>` only hands you `source`.
+
+## Canvas
+
+A box whose content is painted cell by cell — the primitive under charts that
+are not text.
+
+```tsx
+import { Canvas } from '@flowtty/react';
+
+<Canvas width={40} height={8} border="single" draw={(s) => {
+  // s.width / s.height: the content rect (border and padding excluded)
+  for (let x = 0; x < s.width; x++) {
+    const y = s.height - 1 - Math.round((Math.sin(x / 4) + 1) * (s.height - 1) / 2);
+    s.set(x, y, '•', { color: 'cyan' });
+  }
+  s.text(0, 0, 'sin', { dim: true });
+}} />
+```
+
+`<Canvas>` is `<Box>` plus `onPaint` (see [Drawing cell by cell](layout.md#drawing-cell-by-cell)):
+layout, border, padding, `backgroundColor`, `overflow`, `display` and
+`selectable` are the box's; `draw(surface)` writes into the content rect with
+local coordinates — `set(x, y, char, style?)`, `fill(x, y, w, h, char?, style?)`,
+`text(x, y, str, style?)`, and `get(x, y)` to read what is already there. The
+drawing replaces the cells under it and runs before the box's children, so a
+child is a layer on top. Styles are `TextStyle` (`color`, `backgroundColor`,
+`bold`, `dim`, `underline`, `inverse`, `strikethrough`, `link`), laid over the
+box's ink and ground. `draw` runs on every paint and knows its size — no
+`onLayout` round trip.
 
 ## Tabs
 

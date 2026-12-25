@@ -143,6 +143,15 @@ describe('showcase', () => {
     app.unmount();
   }, 20000);
 
+  test('canvas: the draw hook paints the plot and reads its size in hand', async () => {
+    const { frame, app } = await playScene('canvas');
+    expect(frame).toContain('draw() sees');
+    expect(frame).toContain('•');          // the curve's points
+    expect(frame).toContain('●');          // the moving head
+    expect(frame).toContain('│');          // the y axis
+    app.unmount();
+  }, 20000);
+
   test('snake: the autopilot scores on its own', async () => {
     const { frame, app } = await playScene('snake');
     expect(frame).toMatch(/score (6|7|8)/);
@@ -218,7 +227,7 @@ describe('showcase', () => {
     expect(inner.lastFrame).toContain('New project');
     await play(backend, [press('p', { ctrl: true }), press('p', { ctrl: true })], { speed: Infinity });
     await flushAsync(inner);
-    expect(inner.lastFrame).toContain('active: overview'); // wrapped around to the last scene (tabs)
+    expect(inner.lastFrame).toContain('draw() sees'); // wrapped around to the last scene (canvas)
     app.unmount();
   });
 });

@@ -3,6 +3,7 @@ import type { Key } from '../keys.js';
 import { Align, Display, Edge, FlexDirection, Gutter, Justify, MeasureMode, PositionType, Wrap, type Yoga, type YogaNode } from './yoga.js';
 import { wrapText, type WrapMode } from '../wrap.js';
 import type { BorderStyle } from './borders.js';
+import type { Cell, Style } from '../cells.js';
 import type { Rect } from './layout.js';
 import type { Color } from '../colors.js';
 import { noteWarning } from '../warnings.js';
@@ -23,6 +24,34 @@ export interface WrapContinuation {
   /** Cells of the box's content rect this row's own text covers, counted from
    *  `textStart`, padding the component added excluded. */
   textWidth: number;
+}
+
+/** What a box's `onPaint` hook draws into: its content rect (the box minus
+ *  border and padding) in local cells — (0, 0) is the rect's top-left corner.
+ *  Every write is clipped to the rect and to whatever clip the box inherited;
+ *  a wide glyph in the last column is blanked, never torn. The style given is
+ *  laid over the box's own ink and ground, so a bare `set` keeps them. The
+ *  hook runs on every paint, after the box's own background, border and text,
+ *  and before its children — a layer under them. See docs/layout.md (drawing
+ *  cell by cell). */
+export interface PaintSurface {
+  /** The content rect's width in cells. */
+  readonly width: number;
+  /** The content rect's height in cells. */
+  readonly height: number;
+  /** Write one cluster at a local cell. `style` is laid over the box's own
+   *  colors: fields left out keep them. */
+  set(x: number, y: number, char: string, style?: TextStyle): void;
+  /** The cell at a local cell as it stands right now (this box's own text and
+   *  earlier writes) — a layer can read what is under it. A local cell outside
+   *  the rect reads as a blank. */
+  get(x: number, y: number): Cell;
+  /** Fill a rectangle of local cells with one cluster (default a space). */
+  fill(x: number, y: number, width: number, height: number, char?: string, style?: TextStyle): void;
+  /** Write a run of text at a local cell, cluster by cluster (wide glyphs take
+   *  two columns; one that cannot fit is blanked). The way to draw a chart's
+   *  axis labels or a legend. */
+  text(x: number, y: number, text: string, style?: TextStyle): void;
 }
 
 export interface BoxProps {
@@ -127,6 +156,11 @@ export interface BoxProps {
   /** 'none' removes this box and all descendants from layout (siblings don't reserve space for it,
    *  and paint skips the subtree). Default 'flex'. Useful for conditional UI without unmounting. */
   display?: 'flex' | 'none';
+  /** Draw into this box's content rect cell by cell, on every paint — the
+   *  paint hook a canvas (or a chart) is built on. Runs after the box's own
+   *  background, border and text and before its children. See `PaintSurface`
+   *  and docs/layout.md (drawing cell by cell). */
+  onPaint?: (surface: PaintSurface) => void;
   /** Fires after layout with this box's computed rect. Use to read allocated dimensions
    *  for responsive rendering (e.g. paginating an article reader). **Diff before setState** —
    *  this fires on EVERY paint, and unconditionally calling setState with a new object

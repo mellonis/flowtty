@@ -13,7 +13,7 @@ export { useColorScheme } from './hooks/useColorScheme.js';
 export { Box } from './components/base/Box.js';
 export { Text } from './components/base/Text.js';
 export { Span, type SpanProps } from './components/base/Span.js';
-export type { BoxProps, ScrollMetrics, InputRow, EditorOptions, TextRun, TextStyle, WrapContinuation } from '@flowtty/core';
+export type { BoxProps, PaintSurface, ScrollMetrics, InputRow, EditorOptions, TextRun, TextStyle, WrapContinuation } from '@flowtty/core';
 export { inputRows, caretPosition, rowIndexAt } from '@flowtty/core';
 // Re-export core types from @flowtty/core so consumers using only @flowtty/react
 // have a single import surface for everything they typically need.
@@ -73,6 +73,7 @@ export { splitVisualLines, type VisualLine } from '@flowtty/core';
 export { charWidth, graphemes, clusterWidth, stringWidth, fitClusters, prevGrapheme, nextGrapheme, setWidthPolicy, widthPolicy, type WidthPolicy } from '@flowtty/core';
 export { Title } from './components/Title.js';
 export { HRule } from './components/HRule.js';
+export { Canvas, type CanvasProps } from './components/Canvas.js';
 export { HelpBar } from './components/HelpBar.js';
 export { Menu, type MenuItem, type MenuProps } from './components/Menu.js';
 export { Spinner, type SpinnerProps, type SpinnerType } from './components/Spinner.js';

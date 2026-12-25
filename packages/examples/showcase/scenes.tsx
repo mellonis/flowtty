@@ -8,6 +8,7 @@ import { ChatScene } from './scenes/ChatScene.js';
 import { DialogScene } from './scenes/DialogScene.js';
 import { SnakeScene } from './scenes/SnakeScene.js';
 import { TabsScene } from './scenes/TabsScene.js';
+import { CanvasScene } from './scenes/CanvasScene.js';
 
 // F-key order = the order of the tour.
 export const SCENES: Scene[] = [
@@ -19,4 +20,5 @@ export const SCENES: Scene[] = [
   { name: 'dialog', render: () => <DialogScene /> },
   { name: 'snake', render: () => <SnakeScene /> },
   { name: 'tabs', render: () => <TabsScene /> },
+  { name: 'canvas', render: () => <CanvasScene /> },
 ];

@@ -176,3 +176,73 @@ test('a border title with wide glyphs is drawn whole, and truncates by cluster',
   expect(cut.toString().split('\n')[0]).toContain(' 日…');
   expect(cut.toString().split('\n')[0]).not.toContain('本');
 });
+
+// ─── onPaint: the per-cell draw hook ─────────────────────────────────────────
+// What a Canvas (or a chart on one) is built on: the box hands out its content
+// rect in local cells; the hook writes into it on every paint.
+
+test('onPaint draws into the content rect, with local coordinates', async () => {
+  const container = await tree(box({
+    width: 8, height: 3, border: 'single',
+    onPaint: (s) => {
+      expect([s.width, s.height]).toEqual([6, 1]);   // 8−2, 3−2
+      s.set(0, 0, '#');
+      s.fill(2, 0, 2, 1, '=');
+      s.text(4, 0, 'ab');
+    },
+  }));
+  const b = frameOf(container, 8, 3);
+  expect(b.toString().split('\n')[1]).toBe('│# ==ab│');
+});
+
+test('onPaint clips to the content rect and the inherited clip; a wide glyph never tears', async () => {
+  const container = await tree(box({
+    width: 6, height: 2, overflow: 'hidden',
+    onPaint: (s) => {
+      s.set(-1, 0, 'X');            // out of the rect: dropped
+      s.set(5, 0, '日');            // wide glyph in the last column: blanked
+      s.set(4, 1, '日');            // fits (cols 4–5)
+      s.set(99, 0, 'Y');            // dropped
+    },
+  }));
+  const b = frameOf(container, 6, 2);
+  expect(b.get(0, 0).char).toBe(' ');
+  expect(b.get(5, 0).char).toBe(' ');
+  expect(b.get(4, 1).char).toBe('日');
+  expect(b.get(5, 1).char).toBe('');
+});
+
+test('onPaint styles layer over the box ink and ground', async () => {
+  const container = await tree(box({
+    width: 4, height: 1, color: 'green', backgroundColor: 'black',
+    onPaint: (s) => {
+      s.set(0, 0, 'a');                                  // keeps the box's
+      s.set(1, 0, 'b', { color: 'red' });                 // overrides the ink only
+      s.set(2, 0, 'c', { backgroundColor: 'blue', bold: true });
+    },
+  }));
+  const b = frameOf(container, 4, 1);
+  expect(b.get(0, 0).style).toMatchObject({ fg: 'green', bg: 'black' });
+  expect(b.get(1, 0).style).toMatchObject({ fg: 'red', bg: 'black' });
+  expect(b.get(2, 0).style).toMatchObject({ fg: 'green', bg: 'blue', bold: true });
+});
+
+test('onPaint runs after the box text and before its children', async () => {
+  const container = await tree(box({
+    width: 6, height: 1,
+    onPaint: (s) => {
+      // the box's own text was painted first: the hook can read it
+      expect(s.get(0, 0).char).toBe('t');
+      s.set(3, 0, '|');       // a child then paints over this cell
+    },
+  }, 'ttt', box({ width: 2, height: 1, position: 'absolute', left: 3, top: 0 }, 'ZZ')));
+  const b = frameOf(container, 6, 1);
+  expect(b.toString().split('\n')[0]).toBe('tttZZ');
+});
+
+test('onPaint does not run for a display="none" box', async () => {
+  let called = 0;
+  const container = await tree(box({ display: 'none', onPaint: () => { called += 1; } }));
+  frameOf(container, 4, 1);
+  expect(called).toBe(0);
+});

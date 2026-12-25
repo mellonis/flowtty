@@ -7,7 +7,7 @@
 // people writing new adapters.
 
 // Tree node types
-export type { Instance, TextInstance, Container, HostType, WrapContinuation } from './host.js';
+export type { Instance, TextInstance, Container, HostType, PaintSurface, WrapContinuation } from './host.js';
 
 // Where a portaled subtree lays out and paints (a composing layer's region).
 export type { PortalTarget, PortalSurfaceHit, PortalPaintSlot } from './portalTarget.js';

@@ -12,6 +12,14 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
 
 ### Added
 
+- **`<Canvas>` and `onPaint` — draw a box cell by cell.** `BoxProps.onPaint` hands
+  the box's content rect as a `PaintSurface` (`width`, `height`, `set`, `fill`,
+  `text`, `get`), called on every paint after the box's own background, border
+  and text and before its children. Writes are clipped to the rect and the
+  inherited clip, a wide glyph never tears, and the `TextStyle` given is laid
+  over the box's ink and ground. `<Canvas draw>` is the sugar. The primitive
+  under non-text charts (a braille plot, a sparkline, a heat map).
+
 - **`<Tabs>` — a tab bar and its panels.** `tabs` (`{ value, label }[]`) with a
   controlled `value` / `onChange`, drawn `│ a │ b │ c │` with the active tab
   inverse and bold (ratatui's `Tabs` look) and the `│` separators cyan bold

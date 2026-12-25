@@ -75,6 +75,9 @@ export const SCRIPT: Record<string, Step[]> = {
     press('tab'), wait(300), press('right'), waitFor('active: logs'), wait(700),
     press('left'), waitFor('value: "ada"'), wait(1300),
   ],
+  canvas: [
+    press('f9'), waitFor('draw() sees'), wait(2200),
+  ],
 };
 
 export const FULL_SCRIPT: Step[] = Object.values(SCRIPT).flat();
