@@ -4,6 +4,7 @@ import { Box } from './base/Box.js';
 import { useInput } from '../hooks/useInput.js';
 import { useFocus } from '../hooks/useFocus.js';
 import { useHover } from '../hooks/useHover.js';
+import { PALETTE } from '../palette.js';
 
 export interface ButtonProps {
   /** Button label. */
@@ -28,13 +29,15 @@ export function Button({ label, shortcut, onPress }: ButtonProps): ReactNode {
     }
   });
 
-  // Visual: `[ label ]` plus dim `shortcut` after. Focused → inverse + bold;
-  // under the pointer → underlined, over the focus look when both hold. The
-  // hover props ride on the box that already takes the click. See
+  // Visual: `[ label ]` plus dim `shortcut` after. Focused → PALETTE.focus
+  // (cyan) + bold — the same look a focused Checkbox or the Tabs bar wears;
+  // `inverse` stays for chosen / active states (a Table row, a Tabs tab), not
+  // for focus. Under the pointer → underlined, over the focus look when both
+  // hold. The hover props ride on the box that already takes the click. See
   // docs/input.md (clicks and hover).
   return (
     <Box flexDirection="row" onLayout={onLayout}>
-      <Box bold={isFocused} inverse={isFocused} underline={hovered} {...hover} onClick={() => { focus(); onPress(); }}>{`[ ${label} ]`}</Box>
+      <Box bold={isFocused} color={isFocused ? PALETTE.focus : undefined} underline={hovered} {...hover} onClick={() => { focus(); onPress(); }}>{`[ ${label} ]`}</Box>
       {shortcut ? <Box dim>{` (${shortcut})`}</Box> : null}
     </Box>
   );

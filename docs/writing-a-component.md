@@ -66,8 +66,10 @@ export function Stepper({ value, onChange, min = 0, max = 10, color = 'cyan', is
   group it reports `true`, so a lone component just works. Take an `isFocused`
   prop that overrides it — every built-in input does.
 - **Show the focus.** A component that looks the same focused and unfocused loses
-  the user the moment they Tab onto it. A colored marker, bold, or `inverse` —
-  pick one and keep the *text* identical, so nothing shifts.
+  the user the moment they Tab onto it. The house look (`docs/components.md` —
+  default colours): `PALETTE.focus` (cyan) + bold for focus; `inverse` is for
+  what is *chosen* (a selected table row, a tab, an open popup), not for
+  where the cursor is. Keep the *text* identical, so nothing shifts.
 - **Input.** `useInput(handler, { isActive })` — pass `isActive: isFocused`, or
   every instance on screen reacts to the same key. Handle the keys you own and
   leave the rest alone: a key name is a character (`' '`, `':'`) or one of

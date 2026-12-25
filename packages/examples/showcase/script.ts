@@ -68,6 +68,13 @@ export const SCRIPT: Record<string, Step[]> = {
     press('f7'),
     waitFor('score 6', 60000), wait(900),
   ],
+  tabs: [
+    press('f8'), wait(600),
+    press('right'), waitFor('active: config'), wait(500),
+    press('tab'), wait(300), type('ada'), waitFor('value: "ada"'), wait(700),
+    press('tab'), wait(300), press('right'), waitFor('active: logs'), wait(700),
+    press('left'), waitFor('value: "ada"'), wait(1300),
+  ],
 };
 
 export const FULL_SCRIPT: Step[] = Object.values(SCRIPT).flat();

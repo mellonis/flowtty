@@ -153,7 +153,7 @@ Useful for media-style panels where you want a fixed shape regardless of contain
 `<Box display>` controls whether this box (and its subtree) participates in layout. Default `'flex'`.
 
 - `display="flex"` (default) — normal flexbox participation
-- `display="none"` — box and all descendants are removed from layout and skipped by paint. Siblings reflow as if this box didn't exist. React state is preserved (unlike conditionally unmounting).
+- `display="none"` — box and all descendants are removed from layout and skipped by paint. Siblings reflow as if this box didn't exist. React state is preserved (unlike conditionally unmounting), and the subtree is also out of hit-testing, focus and input: `useFocus` does not register a field inside it (`Tab` skips it) and its `useInput` handlers are muted. Hidden is not unmounted: a field keeps its value for when the box is shown again.
 
 Useful for tab panels, collapsible sections, and conditional UI where remounting would lose form state, scroll position, or other ephemeral state.
 

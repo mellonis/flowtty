@@ -3,6 +3,7 @@ import type { Rect } from '@flowtty/core/host';
 import { FocusContext, FocusedIdContext, noFocusGroup } from '../context/focusContext.js';
 import { SurfaceFocusContext } from '../context/surfaceFocusContext.js';
 import { ScrollRevealContext } from '../context/scrollContext.js';
+import { HiddenContext } from '../context/hiddenContext.js';
 
 export interface UseFocusResult {
   /** True iff this component is currently the focused one in its enclosing FocusGroup.
@@ -28,12 +29,17 @@ export function useFocus(): UseFocusResult {
   // when focus moves. This keeps the registration effect stable.
   const group = useContext(FocusContext);
   const surfaceFocused = useContext(SurfaceFocusContext);
+  // Under `<Box display="none">`: not registered with the group and never
+  // focused, so Tab skips a hidden panel's fields (and a focused one that is
+  // hidden hands focus on as if it unmounted). See docs/layout.md (Display).
+  const hidden = useContext(HiddenContext);
   const id = useId();
 
   useEffect(() => {
+    if (hidden) return;
     group.register(id);
     return () => group.unregister(id);
-  }, [group, id]);
+  }, [group, id, hidden]);
 
   // Subscribe to FocusedIdContext to re-render when focus changes within the
   // group. The actual focused-state result comes from group.isFocused(id), which
@@ -41,7 +47,7 @@ export function useFocus(): UseFocusResult {
   // as we re-render (which this subscription ensures).
   useContext(FocusedIdContext); // subscribed for re-render only (value unused intentionally)
   const focus = useCallback(() => group.focus(id), [group, id]);
-  const isFocused = surfaceFocused && group.isFocused(id);
+  const isFocused = !hidden && surfaceFocused && group.isFocused(id);
 
   // Keeping the focused component in view: when the user moves focus onto
   // it, and while it has focus if it grows. Not when the group placed the

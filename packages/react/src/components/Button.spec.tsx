@@ -100,14 +100,16 @@ describe('Button', () => {
     expect(at(2, 0).underline).toBeUndefined();
     backend.mouse('move', 2, 0);
     await flush();
-    // The focused button: hovered — underline over the inverse + bold.
+    // The focused button: hovered — underline over the cyan + bold focus look.
     expect(at(2, 0).underline).toBe(true);
-    expect(at(2, 0).inverse).toBe(true);
+    expect(at(2, 0).fg).toBe('cyan');
     expect(at(2, 0).bold).toBe(true);
+    expect(at(2, 0).inverse).toBeUndefined();
     backend.mouse('move', 2, 1);
     await flush();
     expect(at(2, 0).underline).toBeUndefined();
     expect(at(2, 1).underline).toBe(true);
+    expect(at(2, 1).fg).toBeUndefined();
     expect(at(2, 1).inverse).toBeUndefined();
     // The shortcut hint is not part of the button's look.
     expect(at(10, 1).underline).toBeUndefined();

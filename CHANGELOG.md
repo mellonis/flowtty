@@ -12,6 +12,22 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
 
 ### Added
 
+- **`<Tabs>` — a tab bar and its panels.** `tabs` (`{ value, label }[]`) with a
+  controlled `value` / `onChange`, drawn `│ a │ b │ c │` with the active tab
+  inverse and bold (ratatui's `Tabs` look) and the `│` separators cyan bold
+  while the bar has focus (dim when not) — the focus is visible. Children keyed by a tab's value are
+  panels: only the active one shows, the rest stay mounted under
+  `display="none"`. Focused: ←/→ (h/l) wrap, Home/End jump, a click picks.
+  Pinned in `Tabs.spec.tsx`.
+
+- **`display="none"` leaves focus and input too.** A subtree hidden under
+  `display="none"` is no longer registered with the focus group (`useFocus`
+  does not register there and reports it unfocused — Tab skips a hidden
+  panel's fields, and a focused field that becomes hidden hands focus on),
+  and its `useInput` handlers are muted like `<Box inert>`. Layout, paint and
+  hit-testing already skipped it; state stays — hidden is not unmounted.
+  Pinned in `Tabs.spec.tsx`.
+
 - **`PALETTE` — the default colours, in one table.** `success`, `error`,
   `warning`, `info`, `accent`, `secondary`, `link`, `linkOnDark`, `focus`,
   `highlight`, `diffAddBg` / `diffRemoveBg` and the field band's `fieldBg` /
@@ -31,6 +47,13 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
   `text`.
 
 ### Changed
+
+- **One focus look: `PALETTE.focus` (cyan) + bold.** `<Button>` and `<Menu>` no
+  longer draw focus as `inverse` + bold; focused they take the cyan bold the
+  other components already use (Checkbox's marker, Select's arrow, the list
+  cursor, the Tabs separators). `inverse` now means "chosen" only — a selected
+  Table row, the active Tabs tab, an open Select popup. Docs updated (input.md,
+  writing-a-component.md).
 
 - **Link ink follows the terminal scheme.** `<Link>` and the link labels of
   `<Markdown>` no longer default to plain ANSI `blue`, which reads at about 2:1

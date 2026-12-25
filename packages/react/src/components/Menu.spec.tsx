@@ -34,7 +34,7 @@ describe('Menu (MacOS-style: top bar + cascading submenus, F10 to engage)', () =
     }
   });
 
-  test('top bar renders items horizontally (always inverse, idle by default)', async () => {
+  test('top bar renders items horizontally (idle by default)', async () => {
     const items: MenuItem[] = [
       { key: 'a', label: 'Alpha', onSelect: () => {} },
       { key: 'b', label: 'Beta',  submenu: [{ key: 'c', label: 'Gamma', onSelect: () => {} }] },
@@ -227,10 +227,14 @@ describe('Menu (MacOS-style: top bar + cascading submenus, F10 to engage)', () =
     await flushAsync(backend);
     backend.press({ name: 'down' });
     await flushAsync(backend);
-    const inverseCells = (y: number) => {
+    // The focused item's band: the cells carrying the focus colour (cyan, bold).
+    const focusCells = (y: number) => {
       const buf = backend.lastBuffer!;
       let n = 0;
-      for (let x = 0; x < buf.width; x++) if (buf.get(x, y).style.inverse) n++;
+      for (let x = 0; x < buf.width; x++) {
+        const st = buf.get(x, y).style;
+        if (st.fg === 'cyan' && st.bold) n++;
+      }
       return n;
     };
     const rows = backend.lastFrame.split('\n');
@@ -238,10 +242,10 @@ describe('Menu (MacOS-style: top bar + cascading submenus, F10 to engage)', () =
     const abRow = rows.findIndex((l) => l.includes('ab'));
     // 日本語 is focused: its band is the panel's label width, six columns — not
     // the nine that padding by UTF-16 unit would give.
-    expect(inverseCells(cjkRow)).toBe(stringWidth('日本語'));
+    expect(focusCells(cjkRow)).toBe(stringWidth('日本語'));
     backend.press({ name: 'down' });
     await flushAsync(backend);
-    expect(inverseCells(abRow)).toBe(stringWidth('日本語'));
+    expect(focusCells(abRow)).toBe(stringWidth('日本語'));
   });
   test('a title with wide glyphs offsets the dropdown by its display width', async () => {
     const items: MenuItem[] = [{ key: 'f', label: 'File', submenu: [{ key: 'a', label: 'Aaa', onSelect: () => {} }] }];

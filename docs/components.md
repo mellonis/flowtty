@@ -14,6 +14,7 @@ The building blocks beyond `<Box>` and `<Text>`. Forms, focus and buttons are in
 - [Table](#table)
 - [Markdown](#markdown)
 - [Link](#link)
+- [Tabs](#tabs)
 - [Spinner](#spinner)
 - [Shimmer](#shimmer)
 - [ProgressBar](#progressbar)
@@ -722,6 +723,41 @@ return <Markdown onCodeBlocks={setBlocks}>{reply}</Markdown>;
 
 Getting the text onto the system clipboard is the app's business — an OSC 52
 write, `pbcopy`, whatever the host prefers. `<Markdown>` only hands you `source`.
+
+## Tabs
+
+A tab bar in the ratatui `Tabs` look — `│ a │ b │ c │`, the active tab inverse
+and bold — and, with children, the panels below it.
+
+```tsx
+import { Tabs } from '@flowtty/react';
+
+<Tabs
+  tabs={[{ value: 'overview', label: 'Overview' }, { value: 'config', label: 'Config' }]}
+  value={tab}
+  onChange={setTab}
+>
+  <Box key="overview">overview body</Box>
+  <Box key="config"><TextInput value={name} onChange={setName} /></Box>
+</Tabs>
+```
+
+Controlled: `value` is the active tab's `value`, `onChange` reports the new one.
+Focused (via the enclosing `FocusGroup`, or `isFocused`), `←`/`→` and `h`/`l`
+move with wrap, `Home`/`End` jump, and a click on a tab label picks it and
+focuses the bar; a key it does not own falls through. Focus shows on the `│`
+separators: cyan bold (`PALETTE.focus`) focused — the same mark a focused
+`Checkbox` or `Select` wears — and dim unfocused; the active tab stays inverse
+and bold either way, and under the pointer an inactive label is underlined.
+The bar and the panels are `selectable={false}` — a drag over them copies
+nothing.
+
+Children are panels keyed by a tab's `value` (`key={String(value)}`): only the
+active tab's child is shown, the others are rendered under `display="none"` —
+still mounted, so a field keeps its text and a list its scroll offset across a
+switch, while layout, paint and hit-testing skip them, and the hidden subtree
+is out of focus and input (`useFocus` does not register there; its `useInput`
+is muted). A child with no key, or a key that names no tab, is always shown.
 
 ## Link
 

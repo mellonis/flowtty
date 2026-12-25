@@ -135,6 +135,14 @@ describe('showcase', () => {
     app.unmount();
   }, 20000);
 
+  test('tabs: ←/→ switch panels, the hidden field keeps its text across a switch', async () => {
+    const { frame, app } = await playScene('tabs');
+    expect(frame).toContain('active: config');
+    expect(frame).toContain('value: "ada"');
+    expect(frame).not.toContain('Overview —');
+    app.unmount();
+  }, 20000);
+
   test('snake: the autopilot scores on its own', async () => {
     const { frame, app } = await playScene('snake');
     expect(frame).toMatch(/score (6|7|8)/);
@@ -210,7 +218,7 @@ describe('showcase', () => {
     expect(inner.lastFrame).toContain('New project');
     await play(backend, [press('p', { ctrl: true }), press('p', { ctrl: true })], { speed: Infinity });
     await flushAsync(inner);
-    expect(inner.lastFrame).toContain('score'); // wrapped around to the last scene
+    expect(inner.lastFrame).toContain('active: overview'); // wrapped around to the last scene (tabs)
     app.unmount();
   });
 });

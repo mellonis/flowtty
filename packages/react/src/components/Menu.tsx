@@ -37,6 +37,7 @@ import { useInput } from '../hooks/useInput.js';
 import { useDialog, useDialogHost } from '../hooks/useDialog.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { useFullScreenBackend } from '../hooks/useFullScreenBackend.js';
+import { PALETTE } from '../palette.js';
 
 export type MenuItem =
   | { key: string; label: string; render: () => ReactNode }
@@ -319,17 +320,16 @@ export function Menu({ items, title, helpHint, onExit, onPage, children }: MenuP
 
   // ── Render ──────────────────────────────────────────────────────────────
   function renderTopBar(): ReactNode {
-    // Bar spans 100% width, never dim. Focused item gets inverse + bold when
-    // the menu is engaged; otherwise items render plain.
+    // Bar spans 100% width, never dim. The item in focus gets PALETTE.focus
+    // (cyan) + bold when the menu is engaged; otherwise items render plain.
     function text(it: MenuItem): string {
       return ' '.repeat(TOP_PAD) + it.label + ' '.repeat(TOP_PAD);
     }
     return (
       <Box
         key="__topbar" flexDirection="row" width="100%"
-        // Chrome, not text: a drag over the bar selects nothing, and the
-        // highlighted item keeps its inverse instead of having it toggled off
-        // under the pointer. See docs/input.md (selection).
+        // Chrome, not text: a drag over the bar selects nothing. See
+        // docs/input.md (selection).
         selectable={false}
       >
         {title != null && <Box key="__title" bold>{titleText}</Box>}
@@ -338,7 +338,7 @@ export function Menu({ items, title, helpHint, onExit, onPage, children }: MenuP
           const isOpenInPath = depth > 0 && openPath[0] === i;
           const highlight = active && (isFocused || isOpenInPath);
           return (
-            <Box key={it.key} bold={highlight} inverse={highlight} onClick={() => pickTop(i)}>
+            <Box key={it.key} bold={highlight} color={highlight ? PALETTE.focus : undefined} onClick={() => pickTop(i)}>
               {text(it)}
             </Box>
           );
@@ -374,7 +374,7 @@ export function Menu({ items, title, helpHint, onExit, onPage, children }: MenuP
           const padded = it.label + ' '.repeat(Math.max(0, maxLabel - stringWidth(it.label))); // by column, not UTF-16 unit
           const text = hasAnySubmenu ? `${padded}  ${marker}` : padded;
           return (
-            <Box key={it.key} bold={focused || opened} inverse={focused} onClick={() => pickInPanel(panelIdx, i)}>
+            <Box key={it.key} bold={focused || opened} color={focused ? PALETTE.focus : undefined} onClick={() => pickInPanel(panelIdx, i)}>
               {text}
             </Box>
           );

@@ -326,8 +326,8 @@ await render(<App />, backend, {
   because SGR 2 and 7 combine differently across terminals and a dim cell would
   punch a hole in the band. With no color support at all (`NO_COLOR`, a
   `color: false` backend) the band is all that is emitted, which is the right
-  fallback. A cell that was already inverse (a selected table row, a focused
-  button, the cursor) is drawn the other way round — not inverse, keeping both
+  fallback. A cell that was already inverse (a selected table row, the cursor)
+  is drawn the other way round — not inverse, keeping both
   its colors — so it reads as a hole in the band instead of vanishing into it.
 - **The keys still arrive.** `mousedown` / `mousedrag` / `mouseup` go on to every
   `useInput` subscriber as usual, so an app keeps its own press / drag / release
@@ -526,7 +526,8 @@ above it has already taken.
 
 - `Enter` when focused → `onPress()`
 - `shortcut` key (anywhere in the input scope) → `onPress()` even when not focused
-- Focused state: bold + inverse-video label
+- Focused state: `PALETTE.focus` (cyan) + bold label — the same focus look Checkbox,
+  Select's arrow, the list cursor and the Tabs separators wear
 
 `<ListMultiSelect onAddNew>` adds a "+ add new" row. Return the new item's value from
 the callback — directly or as a promise, e.g. after a sub-prompt in a dialog — and

@@ -81,6 +81,7 @@ export { ProgressBar, type ProgressBarProps, type ProgressBarRole, type Progress
 export { TaskList, type TaskListProps, type TaskItem, type TaskState } from './components/TaskList.js';
 export { Table, type TableProps, type TableColumn, type TableAlign, type TableCellStyle } from './components/Table.js';
 export { Link, type LinkProps } from './components/Link.js';
+export { Tabs, type TabsProps, type TabItem } from './components/Tabs.js';
 export { ScrollBox, type ScrollBoxProps, type ScrollBoxHandle, type ScrollbarLook } from './components/ScrollBox.js';
 export { ScrollList, type ScrollListProps } from './components/ScrollList.js';
 export { Markdown, type MarkdownProps } from './components/Markdown.js';
