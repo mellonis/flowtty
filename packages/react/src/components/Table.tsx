@@ -159,8 +159,9 @@ function fitColumns<T>(
  *
  * Fit-to-width: with no `width`, the table measures its container and shrinks
  * the widest columns (truncating cells with `…`) so the grid never exceeds the
- * available width. (Horizontal scroll for over-wide tables is a planned
- * follow-up.)
+ * available width. With `horizontalScroll` the columns keep their natural
+ * widths and the grid scrolls instead (`scrollLeft`, `onScrollMetrics`);
+ * `stickyFirstColumn` pins column 0 at the left edge over the scrolling grid.
  *
  * Selectable + scrollable: pass `selectedIndex` to inverse-highlight the cursor
  * row, and `scrollable` to grow into the available height and vertically window
@@ -379,10 +380,12 @@ export function Table<T>({
         if (measureWidth && r.width !== measured) setMeasured(r.width);
         if (scrollable && r.height !== measuredH) setMeasuredH(r.height);
       } : undefined}
-      // A horizontally scrolling grid is wider than its viewport: pin the box
-      // to the budget so the rows overflow (and scroll) instead of stretching
-      // the layout around them.
-      width={horizontalScroll ? budget : undefined}
+      // With an explicit `width` the box must hold that budget: in a
+      // content-sized column (no flex parent constraining it) an unpinned box
+      // would grow to the rows' natural width and never overflow. Without a
+      // `width` the box sizes to its container, as any Box does — a container
+      // narrower than the rows is what makes them scroll.
+      width={horizontalScroll && fixed ? budget : undefined}
       {...(horizontalScroll ? { scrollLeft: scrollLeft ?? 0, onScrollMetrics } : {})}
     >
       {grid}

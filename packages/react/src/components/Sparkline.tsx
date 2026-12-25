@@ -11,7 +11,8 @@ export interface SparklineProps {
   /** Cap the width in cells: a longer series is bucketed, the peak of each
    *  bucket kept, so the shape survives. Unset: one cell per value. */
   width?: number;
-  /** Scale floor. Unset: the smallest value (or 0 when all are equal). */
+  /** Scale floor. Unset: the smallest value. A flat series (min === max) sits
+   *  mid-height (`▄`). */
   min?: number;
   /** Scale ceiling. Unset: the largest value. Give `min` and `max` to keep two
    *  sparklines on one scale — otherwise each is scaled to itself. */

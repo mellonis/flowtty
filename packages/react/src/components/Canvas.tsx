@@ -1,6 +1,6 @@
 import React, { type ReactNode } from 'react';
 import type { BoxProps, PaintSurface } from '@flowtty/core';
-import { hostBox } from './base/mouseScope.js';
+import { Box } from './base/Box.js';
 
 export interface CanvasProps extends Omit<BoxProps, 'onPaint'> {
   /** Children paint AFTER `draw` — a layer over the drawing (a legend, a badge). */
@@ -23,7 +23,9 @@ export interface CanvasProps extends Omit<BoxProps, 'onPaint'> {
  * (the whole point of a layer); use `surface.get` to read it first.
  */
 export function Canvas({ draw, children, ...rest }: CanvasProps): ReactNode {
+  // Through <Box> on purpose: it is the box that gives `display="none"` and
+  // `inert` their scopes (focus and input), and the mouse scope.
   // Children are passed through: they paint AFTER the hook — a layer over the
   // drawing (a legend, a hover badge).
-  return hostBox({ ...rest, onPaint: draw }, children);
+  return <Box {...rest} onPaint={draw}>{children}</Box>;
 }

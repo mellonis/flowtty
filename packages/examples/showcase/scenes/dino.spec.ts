@@ -46,7 +46,7 @@ describe('dino', () => {
     expect(step(g, { type: 'jump' }).over).toBe(false);
   });
 
-  test('a cactus is never spawned on top of the dino', () => {
+  test('cacti spawn at the right edge and never beyond the canvas', () => {
     let g = newGame();
     for (let i = 0; i < 800; i++) {
       g = step(g, { type: 'tick' });

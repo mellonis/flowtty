@@ -26,6 +26,18 @@ describe('PALETTE', () => {
     expect(linkInk('unknown')).toBeUndefined();
   });
 
+  test('the values are the literals the components used before (locked here)', () => {
+    // A change here is a visible change in every component: say why in the
+    // commit, and update this lock with it.
+    expect(PALETTE).toEqual({
+      success: 'green', error: 'red', warning: 'yellow', info: 'cyan',
+      accent: 'magenta', secondary: 'blue', link: 'blue', linkOnDark: 'blueBright',
+      focus: 'cyan', highlight: 'white',
+      diffAddBg: '#003b00', diffRemoveBg: '#3b0000',
+      fieldBg: 'rgb(211,211,211)', fieldFg: 'black', fieldFaded: 'rgb(105,105,105)',
+    });
+  });
+
   test('components take their defaults from it: Link, checkboxMarker, TaskList', async () => {
     const backend = new TestBackend(20, 1);
     backend.setColorScheme('light', '#ffffff');

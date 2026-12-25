@@ -357,9 +357,13 @@ Add `stickyFirstColumn` to pin the first column at the left edge while the rest
 slides under it — vertical rules, header cell and selected bar included.
 
 ```tsx
-<Table data={rows} columns={cols} horizontalScroll scrollLeft={x}
+<Table data={rows} columns={cols} width={60} horizontalScroll scrollLeft={x}
   stickyFirstColumn onScrollMetrics={setMetrics} />
 ```
+
+Give `width` (or put the table in a flex child narrower than its rows) so the
+box has a viewport to scroll inside — in a content-sized column the box simply
+grows to the rows' natural width and `maxScrollLeft` stays 0.
 
 **Sticky header.** `scrollable` grows into its height and windows the rows
 around `selectedIndex`; the top rule, the header and its rule stay pinned.
@@ -795,8 +799,9 @@ focuses the bar; a key it does not own falls through. Focus shows on the `│`
 separators: cyan bold (`PALETTE.focus`) focused — the same mark a focused
 `Checkbox` or `Select` wears — and dim unfocused; the active tab stays inverse
 and bold either way, and under the pointer an inactive label is underlined.
-The bar and the panels are `selectable={false}` — a drag over them copies
-nothing.
+The bar's chrome (the separators and the tab labels) is `selectable={false}` —
+a drag over the tab bar copies nothing; the panels are ordinary selectable
+content.
 
 Children are panels keyed by a tab's `value` (`key={String(value)}`): only the
 active tab's child is shown, the others are rendered under `display="none"` —

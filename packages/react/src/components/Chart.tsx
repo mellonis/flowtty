@@ -1,13 +1,13 @@
 import React, { type ReactNode } from 'react';
 import { Canvas } from './Canvas.js';
+import { PALETTE } from '../palette.js';
 import { brailleGrid, type BoxProps, type Color } from '@flowtty/core';
 
 export interface ChartSeries {
   /** The data, in order. One sample per x step. */
   data: readonly number[];
-  /** Ink of this series' dots. Default 'cyan'. Only the first series is drawn
-   *  with colour of its own — one cell has one foreground, so two series in
-   *  the same cell share it. */
+  /** Ink of this series' dots. Default `PALETTE.info`. One cell has one
+   *  foreground, so the first series' colour is the one drawn. */
   color?: Color;
 }
 
@@ -51,7 +51,7 @@ export function Chart({
       {...box}
       draw={(s) => {
         const values = series[0]?.data ?? [];
-        const color = series[0]?.color ?? 'cyan';
+        const color = series[0]?.color ?? PALETTE.info;
         const hasY = yLabel !== undefined;
         const hasX = xLabels !== undefined && xLabels.length > 0;
         const axisX = hasY ? Math.min(Y_AXIS - 1, s.width - 1) : 0;   // column of the '│'

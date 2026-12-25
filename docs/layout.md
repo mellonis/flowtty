@@ -243,6 +243,11 @@ shifted by that many rows / columns.
 - `scrollLeft={n}` — columns scrolled from the left edge (there is no right
   edge twin: the caller clamps against `maxScrollLeft`). Hit-testing and
   drag-selection shift with the paint, so a click lands on the cell on screen.
+  The content width is the widest flow child's right edge — and Yoga's default
+  `alignItems: 'stretch'` makes an auto-width child exactly the viewport's
+  width, so a child has to name its own width (a `row` box, a `Text` in a
+  `flexDirection: 'row'` row, a row of a table) for there to be anything to
+  scroll to.
 - The values are clamped at paint time against the content's *current* size, so
   a pinned view follows growing content in the same frame — no catch-up repaint.
   Content shorter than the viewport never scrolls (it sits at the top/left).

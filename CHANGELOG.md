@@ -277,6 +277,7 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
   focused look — follows the surface, and `useSurfaceFocus()` gives chrome the
   same answer (the simulator tints its active zone's title). Ordinary backends
   omit both and never see a call.
+
 ## 1.0.0-alpha.42 — 2026-11-27
 
 ### Added

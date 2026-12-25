@@ -21,7 +21,7 @@ export type Action =
 
 export interface Cactus {
   x: number;               // left column (float; the painter rounds)
-  h: number;               // 3 or 4 rows tall
+  h: number;               // 2 or 3 rows tall
 }
 
 export interface Game {
@@ -75,10 +75,10 @@ function wantJump(g: Game): boolean {
   }
   if (nearest === null) return false;
   const gap = nearest.x - front;
-  // The airtime is 12 ticks at any speed; the cactus moves speed × 12 cells
-  // under the dino in that time. Jump when the gap is ~3 ticks of travel, so
-  // the dino is already high when the cactus reaches it and lands after it
-  // has passed.
+  // The airtime is 10 ticks at any speed (2·JUMP_V / GRAVITY); the cactus
+  // moves speed × 10 cells under the dino in that time. Jump when the gap is
+  // ~3 ticks of travel, so the dino is already high when the cactus reaches
+  // it and lands after it has passed.
   return gap <= g.speed * 3;
 }
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useReducer } from 'react';
 import { Box, Text, Canvas, useInput } from '@flowtty/react';
 import { useTempo } from '../tempo.js';
-import { H, W, DINO_X, DINO_W, DINO_H, CACTUS_W, newGame, step, type Cactus, type Game } from './dino.js';
+import { H, W, DINO_X, DINO_W, DINO_H, CACTUS_W, newGame, step } from './dino.js';
 
 // The T-rex, as blocks, two frames of the run: legs switch, the body stays.
 const DINO_A = [
@@ -17,10 +17,12 @@ const DINO_B = [
   '██ █',
 ];
 
+// Exactly `h` rows — the collision box in dino.ts counts the cactus as h rows
+// tall above the ground, so a sprite one row taller than h would let the dino
+// stand on its top row and survive.
 function CactusSprite({ h }: { h: number }): string[] {
-  return h >= 3
-    ? [' █', '██', '█ ', '██']
-    : [' █', '██', '██'];
+  const full = [' █', '██', '█ ', '██'];
+  return h >= 4 ? full : full.slice(4 - h);
 }
 
 /**
@@ -53,14 +55,11 @@ export function DinoScene() {
         const ground = s.height - 1;
         const feet = (y: number): number => ground - 1 - Math.round(y);
 
-        // Ground: a solid line with a scrolling dash pattern.
-        const shift = Math.floor(game.dist) % 4;
-        for (let x = 0; x < s.width; x++) {
-          s.set(x, ground, (x + shift) % 4 === 0 ? '─' : '─', { dim: true });
-        }
+        // Ground: one dim rule across the canvas.
+        for (let x = 0; x < s.width; x++) s.set(x, ground, '─', { dim: true });
 
         // Cacti, bottom-aligned to the ground.
-        for (const c of game.cacti as Cactus[]) {
+        for (const c of game.cacti) {
           const gx = Math.round(c.x);
           const rows = CactusSprite(c.h);
           for (let i = 0; i < rows.length; i++) {

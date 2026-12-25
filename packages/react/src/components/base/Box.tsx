@@ -31,12 +31,15 @@ function HiddenScope({ hidden, children }: { hidden: boolean; children?: ReactNo
   hiddenRef.current = hidden;
   const isHidden = outerHidden || hidden;
   const source = useMemo<InputSource>(() => createMutedSource(outerInput, () => hiddenRef.current), [outerInput]);
-  // A source created under a hidden ancestor is muted for its whole life; the
-  // outer source's isMuted covers that, so the ref is the whole answer.
+  // One source for the box's whole life — providing `outerInput` while shown
+  // and `source` while hidden would swap the provider value and make every
+  // `useInput` inside resubscribe (the hazard createMutedSource exists to
+  // avoid; same pattern as InertScope). `source.isMuted` chains the outer's,
+  // so a hidden ancestor mutes this subtree too.
   return createElement(
     HiddenContext.Provider,
     { value: isHidden },
-    createElement(InputContext.Provider, { value: isHidden ? source : outerInput }, children),
+    createElement(InputContext.Provider, { value: source }, children),
   );
 }
 
