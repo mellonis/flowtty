@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Box } from './base/Box.js';
 import { Text } from './base/Text.js';
+import { useColorScheme } from '../hooks/useColorScheme.js';
+import { linkInk } from '../palette.js';
 import {
   layoutMarkdownDetailed,
   type MarkdownCodeBlock,
@@ -79,12 +81,20 @@ export function Markdown({
 }: MarkdownProps): ReactNode {
   const [measured, setMeasured] = useState<number | null>(null);
   const w = width ?? measured;
+  // Link labels follow the terminal's scheme (blue on light, blueBright on dark —
+  // see linkInk) unless the caller names their own link colour.
+  const scheme = useColorScheme().scheme;
+  const prose = useMemo(() => {
+    if (proseColors?.link !== undefined) return proseColors;
+    const ink = linkInk(scheme);
+    return ink === undefined ? proseColors : { ...proseColors, link: ink };
+  }, [proseColors, scheme]);
   const { lines, blocksKey, blocks } = useMemo(() => {
     if (w == null) return { lines: [] as StyledLine[], blocksKey: null, blocks: [] as MarkdownCodeBlock[] };
-    const opts: MarkdownOptions = { codeFence, codeWrap, maxCodeRows, lineNumbers, diffBackground, tokenColors, proseColors };
+    const opts: MarkdownOptions = { codeFence, codeWrap, maxCodeRows, lineNumbers, diffBackground, tokenColors, proseColors: prose };
     const laid = layoutMarkdownDetailed(children, w, opts);
     return { lines: laid.lines, blocksKey: JSON.stringify(laid.codeBlocks), blocks: laid.codeBlocks };
-  }, [children, w, codeFence, codeWrap, maxCodeRows, lineNumbers, diffBackground, tokenColors, proseColors]);
+  }, [children, w, codeFence, codeWrap, maxCodeRows, lineNumbers, diffBackground, tokenColors, prose]);
 
   // Report the blocks from an effect, never during render, and key the effect on
   // the serialized list — a re-render that produces an equal list must not fire

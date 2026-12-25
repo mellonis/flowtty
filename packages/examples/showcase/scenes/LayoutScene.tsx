@@ -20,7 +20,7 @@ export function LayoutScene() {
       <Box flexDirection="column" border="round" borderTitle={` flexbox — justifyContent: ${JUSTIFY[j]} · ←/→ changes it `} paddingX={1}>
         <Box flexDirection="row" justifyContent={JUSTIFY[j]}>
           {['one', 'two', 'three', 'four'].map((t, i) => (
-            <Box key={t} backgroundColor={['rgb(40,70,110)', 'rgb(40,110,80)', 'rgb(110,80,40)', 'rgb(110,40,90)'][i]} paddingX={2}><Text bold>{t}</Text></Box>
+            <Box key={t} backgroundColor={['rgb(40,70,110)', 'rgb(40,110,80)', 'rgb(110,80,40)', 'rgb(110,40,90)'][i]} color="white" paddingX={2}><Text bold>{t}</Text></Box>
           ))}
         </Box>
       </Box>

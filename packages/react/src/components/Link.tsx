@@ -3,13 +3,18 @@ import { Box } from './base/Box.js';
 import { Text } from './base/Text.js';
 import { useBackend } from '../hooks/useBackend.js';
 import type { Color } from '@flowtty/core';
+import { useColorScheme } from '../hooks/useColorScheme.js';
+import { linkInk } from '../palette.js';
 
 export interface LinkProps {
   /** Target URL. Emitted as an OSC 8 hyperlink on backends that support it. */
   href: string;
   /** Visible label. Defaults to the href when omitted. */
   children?: ReactNode;
-  /** Label color. Default 'blue'. */
+  /** Label color. Default: the scheme's link ink — `blue` on a light terminal,
+   *  `blueBright` on a dark one; unset (surrounding ink) when the scheme is
+   *  unknown, where underline and OSC 8 still mark the link. See
+   *  docs/components.md (default colours). */
   color?: Color;
   /**
    * When the backend can't render clickable links, append the URL in dim
@@ -27,12 +32,14 @@ export interface LinkProps {
  * can't (the headless test surface, plain pipes), degrades to the styled label
  * plus a dim ` (url)` so the address is still visible.
  */
-export function Link({ href, children, color = 'blue', showUrlFallback = true }: LinkProps): ReactNode {
+export function Link({ href, children, color, showUrlFallback = true }: LinkProps): ReactNode {
   const backend = useBackend();
+  const scheme = useColorScheme().scheme;
+  const ink = color ?? linkInk(scheme);
   const label: ReactNode = children ?? href;
 
   if (backend?.hyperlinks) {
-    return createElement(Text, { color, underline: true, link: href }, label);
+    return createElement(Text, { color: ink, underline: true, link: href }, label);
   }
 
   // Fallback: styled label, optionally followed by the visible URL. Skip the
@@ -40,12 +47,12 @@ export function Link({ href, children, color = 'blue', showUrlFallback = true }:
   const labelIsHref = children === undefined || children === href;
   const showUrl = showUrlFallback && !labelIsHref;
   if (!showUrl) {
-    return createElement(Text, { color, underline: true }, label);
+    return createElement(Text, { color: ink, underline: true }, label);
   }
   return createElement(
     Box,
     { flexDirection: 'row' },
-    createElement(Text, { color, underline: true }, label),
+    createElement(Text, { color: ink, underline: true }, label),
     createElement(Text, { dim: true }, ` (${href})`),
   );
 }

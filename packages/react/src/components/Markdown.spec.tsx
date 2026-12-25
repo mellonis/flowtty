@@ -49,6 +49,46 @@ describe('Markdown', () => {
     r.unmount();
   });
 
+  test('a markdown link takes the scheme ink, and a caller proseColors.link wins', async () => {
+    const linkStyle = (b: TestBackend) => {
+      const buf = b.lastBuffer!;
+      for (let y = 0; y < buf.height; y++) {
+        for (let x = 0; x < buf.width; x++) {
+          const st = buf.get(x, y).style;
+          if (st.link) return st;
+        }
+      }
+      return undefined;
+    };
+    const dark = new TestBackend(40, 3);
+    dark.setColorScheme('dark', '#1e1e1e');
+    const r1 = await render(<Markdown width={38}>{'see [docs](http://x.dev)'}</Markdown>, dark);
+    await flushAsync(dark);
+    expect(linkStyle(dark)?.fg).toBe('blueBright');
+    r1.unmount();
+
+    const unknown = new TestBackend(40, 3);
+    const ru = await render(<Markdown width={38}>{'see [docs](http://x.dev)'}</Markdown>, unknown);
+    await flushAsync(unknown);
+    expect(linkStyle(unknown)?.fg).toBe('blue');
+    ru.unmount();
+
+    const light = new TestBackend(40, 3);
+    light.setColorScheme('light', '#ffffff');
+    const r2 = await render(<Markdown width={38}>{'see [docs](http://x.dev)'}</Markdown>, light);
+    await flushAsync(light);
+    expect(linkStyle(light)?.fg).toBe('blue');
+    r2.unmount();
+
+    const own = new TestBackend(40, 3);
+    own.setColorScheme('dark', '#1e1e1e');
+    const r3 = await render(
+      <Markdown width={38} proseColors={{ link: 'cyan' }}>{'see [docs](http://x.dev)'}</Markdown>, own);
+    await flushAsync(own);
+    expect(linkStyle(own)?.fg).toBe('cyan');
+    r3.unmount();
+  });
+
   test('renders fenced code behind the quiet bar, with a dim language label', async () => {
     const backend = new TestBackend(40, 6);
     const r = await render(<Markdown width={38}>{'```ts\nconst x = 1;\n```'}</Markdown>, backend);

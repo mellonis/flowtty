@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Box } from './base/Box.js';
 import { Text } from './base/Text.js';
 import { useHover } from '../hooks/useHover.js';
+import { PALETTE } from '../palette.js';
 
 export interface ListRowProps {
   /** The cursor is on this row. */
@@ -31,7 +32,7 @@ export function ListRow({ isCursor, isFocused, label, onClick }: ListRowProps): 
   const [hovered, hover] = useHover();
   return (
     <Box flexDirection="row" {...hover} onClick={onClick}>
-      <Text color={isFocused && isCursor ? 'cyan' : undefined} bold={isFocused && isCursor} dim={!isFocused}>{isCursor ? '▸ ' : '  '}</Text>
+      <Text color={isFocused && isCursor ? PALETTE.focus : undefined} bold={isFocused && isCursor} dim={!isFocused}>{isCursor ? '▸ ' : '  '}</Text>
       <Text bold={isFocused && isCursor} underline={hovered}>{label}</Text>
     </Box>
   );

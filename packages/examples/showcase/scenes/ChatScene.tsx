@@ -7,7 +7,9 @@ interface Msg { id: number; who: 'you' | 'bot'; text: string }
 const REPLY = 'A ScrollBox takes whatever height the layout leaves it, stays pinned to the newest line while an answer streams in, and holds still once you scroll up to read. The field below is a TextArea: it wraps, grows to a few rows, and keeps the line breaks of whatever you paste.';
 
 const Message = React.memo(({ m }: { m: Msg }) => (
-  <Box flexDirection="column" backgroundColor={m.who === 'you' ? 'rgb(38,48,68)' : undefined}>
+  // The 'you' band is dark on purpose; its text is white so it reads on a light
+  // terminal theme too (where the inherited ink is black).
+  <Box flexDirection="column" backgroundColor={m.who === 'you' ? 'rgb(38,48,68)' : undefined} color={m.who === 'you' ? 'white' : undefined}>
     <Text bold color={m.who === 'you' ? 'cyan' : 'green'}>{m.who}</Text>
     {m.text.split('\n').map((line, i) => <Text key={i} wrap="wrap">{line}</Text>)}
     <Text>{''}</Text>

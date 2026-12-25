@@ -6,6 +6,7 @@ import { useInput } from '../hooks/useInput.js';
 import { useFocus } from '../hooks/useFocus.js';
 import { DEFAULT_BORDER_STYLE, clusterWidth, editorReducer as reduce, graphemes, stringWidth, type BoxProps, type EditorState } from '@flowtty/core';
 import { type Rect } from '@flowtty/core/host';
+import { PALETTE } from '../palette.js';
 
 export interface TextInputProps {
   /** Controlled value. Omit it (and optionally pass `defaultValue`) for an
@@ -47,10 +48,10 @@ export interface TextInputProps {
 // SPACE — combined with inverse:true that's a solid filled cell on most
 // terminals, more reliably visible than the █ block char.
 const CURSOR_AT_END = ' ';
-const FIELD_BG = 'rgb(211,211,211)';
+const FIELD_BG = PALETTE.fieldBg;
 // The terminal's own foreground is white in a dark theme — unreadable on the
 // light field — so the text is drawn dark. Same pairing as <TextArea>.
-const FIELD_FG = 'black';
+const FIELD_FG = PALETTE.fieldFg;
 
 export function TextInput(props: TextInputProps): ReactNode {
   const { onChange, onSubmit, onCancel, validate, mask, isFocused: explicitFocus, showError = true, frame = 'field', width: widthProp, flexGrow, flexShrink } = props;
@@ -173,7 +174,7 @@ export function TextInput(props: TextInputProps): ReactNode {
 
   // When NOT focused: render the display flat, no cursor cell. Tells the user
   // at a glance which field has focus (only the focused one shows the inverse cursor).
-  const errorLine = showError && error !== null ? <Text color="red">{error}</Text> : null;
+  const errorLine = showError && error !== null ? <Text color={PALETTE.error}>{error}</Text> : null;
 
   // The band: light-gray bg differentiates the input from the dialog content
   // area. `none` drops it and takes only the room its text needs; `border`

@@ -230,6 +230,11 @@ export interface TextRun {
   link?: string;
 }
 
+/** The visual part of a TextRun — what a piece of text carries, without the text
+ *  itself. The shape a component's role → style map uses (see ProgressBar's
+ *  `styles`), and the fields <Text> takes. */
+export type TextStyle = Omit<TextRun, 'text'>;
+
 export interface Instance {
   type: 'box';
   props: BoxProps;

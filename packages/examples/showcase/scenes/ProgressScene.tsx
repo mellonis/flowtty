@@ -29,7 +29,7 @@ export function ProgressScene() {
         <TaskList tasks={tasks} />
       </Box>
       <Box flexDirection="column" border="round" borderTitle=" <ProgressBar> " paddingX={1}>
-        <ProgressBar value={tick} total={total} color={finished ? 'green' : 'cyan'} />
+        <ProgressBar value={tick} total={total} styles={{ filled: finished ? 'green' : 'cyan' }} />
         <Text dim>{`${done}/${STEPS.length} done`}</Text>
       </Box>
       <Box flexDirection="row" gap={3} border="round" borderTitle=" <Spinner> " paddingX={1}>

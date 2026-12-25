@@ -31,7 +31,44 @@ describe('Link', () => {
     const s = styleOf(backend, 'd');
     expect(s?.link).toBe('http://example.com');
     expect(s?.underline).toBe(true);
-    expect(s?.fg).toBe('blue');
+    // Scheme unknown: the surrounding ink shows through — the terminal picked it
+    // to contrast with its ground. Underline and OSC 8 still say "link".
+    expect(s?.fg).toBeUndefined();
+    r.unmount();
+  });
+
+  test('link ink follows the terminal scheme: blue on light, blueBright on dark', async () => {
+    const light = new LinkCapableBackend(40, 3);
+    light.setColorScheme('light', '#ffffff');
+    const rl = await render(<Link href="http://example.com">docs</Link>, light);
+    await flushAsync(light);
+    expect(styleOf(light, 'd')?.fg).toBe('blue');
+    rl.unmount();
+
+    const dark = new LinkCapableBackend(40, 3);
+    dark.setColorScheme('dark', '#1e1e1e');
+    const rd = await render(<Link href="http://example.com">docs</Link>, dark);
+    await flushAsync(dark);
+    expect(styleOf(dark, 'd')?.fg).toBe('blueBright');
+    rd.unmount();
+  });
+
+  test('an explicit color wins over the scheme ink, on either scheme', async () => {
+    const dark = new LinkCapableBackend(40, 3);
+    dark.setColorScheme('dark', '#1e1e1e');
+    const r = await render(<Link href="http://example.com" color="cyan">docs</Link>, dark);
+    await flushAsync(dark);
+    expect(styleOf(dark, 'd')?.fg).toBe('cyan');
+    r.unmount();
+  });
+
+  test('the fallback path (no OSC 8) takes the same scheme ink', async () => {
+    const light = new TestBackend(40, 3);
+    light.setColorScheme('light', '#ffffff');
+    const r = await render(<Link href="http://example.com">docs</Link>, light);
+    await flushAsync(light);
+    expect(styleOf(light, 'd')?.fg).toBe('blue');
+    expect(styleOf(light, 'd')?.underline).toBe(true);
     r.unmount();
   });
 

@@ -4,6 +4,7 @@ import { Box } from './base/Box.js';
 import { Text } from './base/Text.js';
 import { Spinner, type SpinnerType } from './Spinner.js';
 import type { Color } from '@flowtty/core';
+import { PALETTE } from '../palette.js';
 
 export type TaskState = 'pending' | 'running' | 'success' | 'error' | 'skipped';
 
@@ -23,9 +24,9 @@ export interface TaskListProps {
 
 const ICON: Record<Exclude<TaskState, 'running'>, { glyph: string; color?: Color; dim?: boolean }> = {
   pending: { glyph: '◌', dim: true },
-  success: { glyph: '✓', color: 'green' },
-  error: { glyph: '✗', color: 'red' },
-  skipped: { glyph: '↓', color: 'yellow', dim: true },
+  success: { glyph: '✓', color: PALETTE.success },
+  error: { glyph: '✗', color: PALETTE.error },
+  skipped: { glyph: '↓', color: PALETTE.warning, dim: true },
 };
 
 function TaskRow({ task, spinnerType }: { task: TaskItem; spinnerType: SpinnerType }) {

@@ -7,6 +7,7 @@ import { useInput } from '../hooks/useInput.js';
 import { useFocus } from '../hooks/useFocus.js';
 import { useHover } from '../hooks/useHover.js';
 import { checkboxMarker, type CheckboxFrame, type CheckboxState } from './checkboxMarker.js';
+import { PALETTE } from '../palette.js';
 
 export type { CheckboxFrame, CheckboxState } from './checkboxMarker.js';
 
@@ -53,7 +54,7 @@ export function Checkbox({ checked, onChange, label, frame = 'brackets', isFocus
   const marker = checkboxMarker(checked, frame);
   return (
     <Box flexDirection="row" {...hover} onClick={() => { focus(); toggle(); }} onLayout={onLayout}>
-      <Text color={isFocused ? 'cyan' : marker.color} bold={isFocused} dim={!isFocused && marker.color === undefined} underline={hovered && label === undefined}>{marker.text}</Text>
+      <Text color={isFocused ? PALETTE.focus : marker.color} bold={isFocused} dim={!isFocused && marker.color === undefined} underline={hovered && label === undefined}>{marker.text}</Text>
       {label !== undefined ? <Text bold={isFocused} underline={hovered}>{` ${label}`}</Text> : null}
     </Box>
   );

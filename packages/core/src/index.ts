@@ -21,7 +21,7 @@ export type { ColorScheme, TerminalColorScheme } from './colorScheme.js';
 // ─── Component-author types ──────────────────────────────────────────────────
 // Component authors building Box-shaped widgets reach for BoxProps;
 // chrome helpers reach for the wrap / border / visual-line types.
-export type { BoxProps, ScrollMetrics, TextRun, WrapContinuation } from './host/host.js';
+export type { BoxProps, ScrollMetrics, TextRun, TextStyle, WrapContinuation } from './host/host.js';
 export { takeWarnings } from './warnings.js';
 export { isPrintable } from './keys.js';
 export type { BorderStyle, BorderChars, GridChars } from './host/borders.js';

@@ -18,6 +18,7 @@ The building blocks beyond `<Box>` and `<Text>`. Forms, focus and buttons are in
 - [Shimmer](#shimmer)
 - [ProgressBar](#progressbar)
 - [TaskList](#tasklist)
+- [Default colours](#default-colours)
 
 ## Text and Span
 
@@ -388,7 +389,7 @@ Style mapping (the terminal cell model has no italic):
 | `**bold**`          | bold                                         |
 | `*emphasis*`        | underline (no italic in a cell grid)         |
 | `` `code` ``        | cyan                                         |
-| `[text](url)`       | blue + underline; url emitted as an OSC 8 hyperlink (clickable on capable backends) — see [Link](#link) |
+| `[text](url)`       | link ink (blue on a light terminal, blueBright on a dark one) + underline; url emitted as an OSC 8 hyperlink (clickable on capable backends) — see [Link](#link) |
 | `![alt](src)`       | dim `alt` text (images can't render in a TTY)|
 | `> quote`           | dim, with a `│ ` gutter                      |
 | `- ` / `1. ` lists  | colored marker + hanging indent on wrap; an indented run nests under the item above it; ordered items keep their source number (`3.` stays `3.`) |
@@ -744,7 +745,7 @@ import { Link } from '@flowtty/react';
 |-------------------|----------|--------------------------------------------------------------|
 | `href`            | —        | Target URL. Control bytes are stripped before emission.      |
 | `children`        | `href`   | Visible label; falls back to the URL itself.                 |
-| `color`           | `'blue'` | Label color (always underlined).                             |
+| `color`           | scheme ink | Label color (always underlined): `blue` on a light terminal, `blueBright` on a dark one, and unset — the surrounding ink — while the scheme is `unknown`. |
 | `showUrlFallback` | `true`   | Append ` (url)` when the backend can't render a clickable link and the label differs from the URL. |
 
 `hyperlinks` is a backend **capability flag** (like `fullScreen`): omitted means
@@ -835,7 +836,7 @@ import { ProgressBar } from '@flowtty/react';
 
 <ProgressBar value={0.5} />                          // fills the row, 50%
 <ProgressBar value={3} total={4} width={20} showPercent />
-<ProgressBar value={done} total={files} color="green" />
+<ProgressBar value={done} total={files} styles={{ filled: 'green' }} />
 ```
 
 Props:
@@ -844,12 +845,24 @@ Props:
 - `total` — optional denominator; the fraction is clamped to 0..1.
 - `width` — fixed cell width. Omit to **fill the row** (measured via `onLayout`).
 - `char` / `emptyChar` — filled / empty glyphs (default `█` / `░`).
-- `color` — color of the filled portion.
-- `emptyColor` — color of the empty portion. Unset, the empty cells are drawn dim
-  in the surrounding ink — the terminal's own foreground when nothing above sets
-  one, which can vanish on a ground the app paints itself; name it there.
 - `showPercent` — append a ` NN%` readout; in fill mode it reserves its own space
   so the bar measures the remainder.
+- `styles` — per-part styles, the one place colour lives: `filled`, `empty`,
+  `percent` (the appended readout). Each is a `TextStyle` (`color`,
+  `backgroundColor`, `bold`, `dim`, `underline`, `inverse`, `strikethrough`,
+  `link`) or a bare colour (≡ its `color`). A role left out keeps its default:
+  the empty cells are dim in the surrounding ink, everything else takes the
+  surrounding ink. Give `empty` a colour when the ground is the app's own and
+  the dim cells would vanish.
+
+```tsx
+<ProgressBar value={done} total={files} showPercent
+  styles={{
+    filled: 'cyan',
+    empty: { color: '#444444', dim: true },
+    percent: { color: 'black', backgroundColor: 'magenta' },
+  }} />
+```
 
 ## TaskList
 
@@ -872,3 +885,25 @@ Each `TaskItem` has a `label`, an optional `state` (default `'pending'`), and an
 optional `detail` (dimmed text after the label). `spinnerType` picks the spinner
 set used for running tasks. Running tasks animate via `<Spinner>` (and thus
 `useTicker`), so they stop cleanly on unmount / teardown.
+
+## Default colours
+
+Components take their default colours from one table, `PALETTE`, exported from
+`@flowtty/react`: `success` green, `error` red, `warning` yellow, `info` cyan,
+`accent` magenta, `secondary` blue, `link` blue, `linkOnDark` blueBright,
+`focus` cyan, `highlight` white, the diff bands `diffAddBg` / `diffRemoveBg`,
+and the field band's `fieldBg` / `fieldFg` / `fieldFaded`. Every value but the
+diff bands and the field band is a named ANSI colour, so the terminal's own
+palette decides how it looks; a component's own prop (`styles`, `color`,
+`proseColors`, `tokenColors` …) still wins over it. The Markdown prose and
+syntax defaults read from the same table, so no component spells a default
+colour out on its own.
+
+`linkInk(scheme)` (also exported) picks the link ink for the terminal's scheme:
+`link` (blue) on a light ground, `linkOnDark` (blueBright) on a dark one, and
+nothing on `'unknown'` — plain ANSI blue is about 2:1 on a dark theme, so the
+bright variant is used there. `<Link>` and the link labels of `<Markdown>` take
+it unless the caller names a colour. One difference on `'unknown'`: `<Link>`
+leaves the ink to the surrounding text, while `<Markdown>`'s link label keeps
+its static default (`blue`) — the pure layout behind it is not given the
+scheme.

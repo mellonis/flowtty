@@ -2,7 +2,16 @@ import React from 'react';
 import { useState, type ReactNode } from 'react';
 import { Box } from './base/Box.js';
 import { Text } from './base/Text.js';
-import type { Color } from '@flowtty/core';
+import type { Color, TextStyle } from '@flowtty/core';
+
+/** The parts a ProgressBar is drawn from — what `styles` names. */
+export type ProgressBarRole = 'filled' | 'empty' | 'percent';
+
+/** One role's style: a whole TextStyle, or just a colour. */
+export type ProgressBarStyle = TextStyle | Color;
+
+/** Per-role styles; a role left out keeps its default. */
+export type ProgressBarStyles = Partial<Record<ProgressBarRole, ProgressBarStyle>>;
 
 export interface ProgressBarProps {
   /** Current progress. Treated as a 0..1 fraction unless `total` is given. */
@@ -15,17 +24,31 @@ export interface ProgressBarProps {
   char?: string;
   /** Glyph for empty cells. Default '░'. */
   emptyChar?: string;
-  /** Color of the filled portion (named / #rrggbb / rgb(...)). */
-  color?: Color;
-  /** Color of the empty portion. Default: none — the cells are drawn dim in the
-   *  surrounding ink, which is the terminal's own foreground when nothing above
-   *  sets one; on a ground of the app's own that can vanish, so name it there. */
-  emptyColor?: Color;
   /** Append a ` NN%` readout after the bar. Default false. */
   showPercent?: boolean;
+  /** Per-part styles: `filled`, `empty`, `percent` (the appended readout) — each
+   *  a TextStyle or a bare colour. A role left out keeps its default (the empty
+   *  cells are dim; the rest take the surrounding ink). */
+  styles?: ProgressBarStyles;
 }
 
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/** A role's style over the base: `s` a TextStyle or a bare colour (≡ its
+ *  `color`); a field left undefined in `s` keeps the base's. */
+function mergeStyle(base: TextStyle, s: ProgressBarStyle | undefined): TextStyle {
+  const own: TextStyle = typeof s === 'string' ? { color: s } : s ?? {};
+  return {
+    color: own.color ?? base.color,
+    backgroundColor: own.backgroundColor ?? base.backgroundColor,
+    bold: own.bold ?? base.bold,
+    dim: own.dim ?? base.dim,
+    underline: own.underline ?? base.underline,
+    inverse: own.inverse ?? base.inverse,
+    strikethrough: own.strikethrough ?? base.strikethrough,
+    link: own.link ?? base.link,
+  };
+}
 
 /**
  * A determinate progress bar. Progress is driven by props — re-render with a new
@@ -34,23 +57,28 @@ const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
  * so the bar measures the remainder.
  */
 export function ProgressBar({
-  value, total, width, char = '█', emptyChar = '░', color, emptyColor, showPercent = false,
+  value, total, width, char = '█', emptyChar = '░', showPercent = false, styles,
 }: ProgressBarProps): ReactNode {
   const fraction = clamp01(total !== undefined ? (total <= 0 ? 0 : value / total) : value);
   const [measured, setMeasured] = useState(0);
   const fixed = typeof width === 'number';
   const barW = Math.max(0, fixed ? width : measured);
 
+  const filledStyle = mergeStyle({}, styles?.filled);
+  const emptyStyle = mergeStyle({ dim: true }, styles?.empty);
+  const percentStyle = mergeStyle({}, styles?.percent);
+
   const filled = Math.round(fraction * barW);
-  const empty = barW - filled;
   const inner = (
     <>
-      <Text color={color}>{char.repeat(filled)}</Text>
-      <Text dim color={emptyColor}>{emptyChar.repeat(empty)}</Text>
+      {/* Both runs stay mounted even when empty: a <Text> holds its row open,
+          which keeps a fill-mode bar one row tall on the pre-measure frame. */}
+      <Text {...filledStyle}>{char.repeat(filled)}</Text>
+      <Text {...emptyStyle}>{emptyChar.repeat(Math.max(0, barW - filled))}</Text>
     </>
   );
   const percent = showPercent
-    ? <Text>{` ${Math.round(fraction * 100)}%`}</Text>
+    ? <Text {...percentStyle}>{` ${Math.round(fraction * 100)}%`}</Text>
     : null;
 
   if (fixed) {

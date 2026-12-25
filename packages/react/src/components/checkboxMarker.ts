@@ -1,3 +1,5 @@
+import { PALETTE } from '../palette.js';
+
 /** What a checkbox shows: off, on, or `'mixed'` — some of what it stands for. */
 export type CheckboxState = boolean | 'mixed';
 /** `brackets` is ASCII — `[ ]`, `[x]`, `[-]`; `none` is one glyph — `☐`, `☑`, `⊟`. */
@@ -5,7 +7,7 @@ export type CheckboxFrame = 'brackets' | 'none';
 
 export interface CheckboxMarker {
   text: string;
-  /** The color a checked marker carries (green, as Markdown's task lists). */
+  /** The color a checked marker carries (`PALETTE.success`, as Markdown's task lists). */
   color?: string;
 }
 
@@ -20,5 +22,5 @@ export function checkboxMarker(state: CheckboxState, frame: CheckboxFrame): Chec
     ? { off: '☐', on: '☑', mixed: '⊟' }
     : { off: '[ ]', on: '[x]', mixed: '[-]' };
   if (state === 'mixed') return { text: glyphs.mixed };
-  return state ? { text: glyphs.on, color: 'green' } : { text: glyphs.off };
+  return state ? { text: glyphs.on, color: PALETTE.success } : { text: glyphs.off };
 }

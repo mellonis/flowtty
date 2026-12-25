@@ -5,6 +5,7 @@ import { Text } from './base/Text.js';
 import { useInput } from '../hooks/useInput.js';
 import { useFocus } from '../hooks/useFocus.js';
 import type { Color } from '@flowtty/core';
+import { PALETTE } from '../palette.js';
 
 export interface TextAreaProps {
   /** Controlled value; line breaks are `\n`. */
@@ -48,12 +49,12 @@ export interface TextAreaProps {
 }
 
 const CURSOR_AT_END = ' ';
-const FIELD_BG = 'rgb(211,211,211)';
+const FIELD_BG = PALETTE.fieldBg;
 // On the default light field the terminal's own foreground (white in a dark
 // theme) and `dim` on top of it are close to invisible — draw the text dark and
 // the placeholder/ghost in a mid gray instead.
-const FIELD_FG = 'black';
-const FIELD_FADED = 'rgb(105,105,105)';
+const FIELD_FG = PALETTE.fieldFg;
+const FIELD_FADED = PALETTE.fieldFaded;
 
 /**
  * A multi-line text field: soft wrap, a caret that moves across visual rows,

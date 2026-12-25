@@ -15,6 +15,7 @@ import { DEFAULT_PROSE_COLORS, headingRole, proseInk, resolveProse, type ProseCo
 import type { TokenColors, TokenPalette } from './highlight/types.js';
 import { clusterWidth, graphemes, stringWidth } from '@flowtty/core';
 import type { Color, WrapContinuation } from '@flowtty/core';
+import { PALETTE } from '../../palette.js';
 
 /** How a fenced block is framed. `'bar'` (the default) draws a dim label row
  *  and a dim `│ ` gutter; `'literal'` prints the ``` fences as written. */
@@ -423,8 +424,8 @@ const CODE_BAR = '│ ';
 // downgrade. These land on the darkest green / red of the xterm cube at 256
 // colors and on black at 16 — never on the color of the text in front of them —
 // and vanish entirely when color is off (docs/components.md — diff blocks).
-const ADDED_BG = '#003b00';
-const REMOVED_BG = '#3b0000';
+const ADDED_BG = PALETTE.diffAddBg;
+const REMOVED_BG = PALETTE.diffRemoveBg;
 
 function rowBackground(kind: CodeLineKind, palette: TokenPalette): Color | undefined {
   const token = kind === 'added' ? 'added' : kind === 'removed' ? 'removed' : undefined;

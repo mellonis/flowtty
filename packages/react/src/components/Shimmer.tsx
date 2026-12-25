@@ -4,6 +4,7 @@ import { Text } from './base/Text.js';
 import { Span } from './base/Span.js';
 import { useTicker } from '../hooks/useTicker.js';
 import { graphemes, type Color } from '@flowtty/core';
+import { PALETTE } from '../palette.js';
 
 export interface ShimmerProps {
   /**
@@ -41,7 +42,7 @@ export interface ShimmerProps {
   limit?: number;
 }
 
-const DEFAULT_HIGHLIGHT: Color = 'white';
+const DEFAULT_HIGHLIGHT: Color = PALETTE.highlight;
 const DEFAULT_WIDTH = 3;
 const DEFAULT_INTERVAL = 80;
 const DEFAULT_LIMIT = 64;

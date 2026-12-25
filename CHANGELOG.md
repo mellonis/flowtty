@@ -8,6 +8,44 @@ released together.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is still on `1.0.0-alpha`, so any release may change an API.
 
+## Unreleased
+
+### Added
+
+- **`PALETTE` — the default colours, in one table.** `success`, `error`,
+  `warning`, `info`, `accent`, `secondary`, `link`, `linkOnDark`, `focus`,
+  `highlight`, `diffAddBg` / `diffRemoveBg` and the field band's `fieldBg` /
+  `fieldFg` / `fieldFaded`, exported from `@flowtty/react`. Every component
+  default comes from it now: `TaskList`, `Checkbox` / `checkboxMarker`,
+  `Select`, `ListRow`, `Link`, `TextInput`, `TextArea`, `Shimmer`, and the whole
+  Markdown prose and syntax palettes. The values are unchanged (except the link
+  ink below), so no output moves; a caller's own prop still wins over the
+  default.
+
+- **`<ProgressBar styles>` — one style map for every part.** `filled`, `empty`,
+  `percent` (the appended readout), each a `TextStyle` (`color`,
+  `backgroundColor`, `bold`, `dim`, `underline`, `inverse`, `strikethrough`,
+  `link`) or a bare colour (≡ its `color`). A role left out keeps its default:
+  the empty cells are dim, the rest take the surrounding ink. `TextStyle` is new
+  in `@flowtty/core` (and re-exported from `@flowtty/react`) — `TextRun` without
+  `text`.
+
+### Changed
+
+- **Link ink follows the terminal scheme.** `<Link>` and the link labels of
+  `<Markdown>` no longer default to plain ANSI `blue`, which reads at about 2:1
+  on a dark theme. They take `linkInk(scheme)`: `blue` on a light terminal,
+  `blueBright` on a dark one. On `unknown` `<Link>` leaves the ink to the
+  surrounding text (underline and OSC 8 still mark the link), while a Markdown
+  link label keeps its static default `blue`. `PALETTE` gains `linkOnDark`;
+  `linkInk` is exported. An explicit `color` / `proseColors.link` still wins.
+
+- **`<ProgressBar>` colour moved into `styles`.** `color` and `emptyColor` are
+  removed — write `styles={{ filled: 'cyan', empty: '#444444' }}`; the percent
+  readout, previously uncolourable, takes `styles.percent`. The default output
+  is unchanged; `char`, `emptyChar`, `width`, `total`, `showPercent` are
+  untouched.
+
 ## 1.0.0-alpha.48 — 2026-12-11
 
 ### Added
@@ -180,7 +218,6 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
   focused look — follows the surface, and `useSurfaceFocus()` gives chrome the
   same answer (the simulator tints its active zone's title). Ordinary backends
   omit both and never see a call.
-
 ## 1.0.0-alpha.42 — 2026-11-27
 
 ### Added

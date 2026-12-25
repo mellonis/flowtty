@@ -13,13 +13,14 @@ export { useColorScheme } from './hooks/useColorScheme.js';
 export { Box } from './components/base/Box.js';
 export { Text } from './components/base/Text.js';
 export { Span, type SpanProps } from './components/base/Span.js';
-export type { BoxProps, ScrollMetrics, InputRow, EditorOptions, TextRun, WrapContinuation } from '@flowtty/core';
+export type { BoxProps, ScrollMetrics, InputRow, EditorOptions, TextRun, TextStyle, WrapContinuation } from '@flowtty/core';
 export { inputRows, caretPosition, rowIndexAt } from '@flowtty/core';
 // Re-export core types from @flowtty/core so consumers using only @flowtty/react
 // have a single import surface for everything they typically need.
 export { Buffer } from '@flowtty/core';
 export type { Backend, Cell, Style, Key, KeyName, NamedKey, MouseButton, Color, NamedColor, ColorScheme, TerminalColorScheme } from '@flowtty/core';
 export { NAMED_KEYS, NAMED_COLORS } from '@flowtty/core';
+export { PALETTE, linkInk, type Palette, type PaletteRole } from './palette.js';
 export type { BorderStyle, BorderChars, GridChars } from '@flowtty/core';
 export { DEFAULT_BORDER_STYLE, GRID_CHARS } from '@flowtty/core';
 export { useInput } from './hooks/useInput.js';
@@ -76,7 +77,7 @@ export { HelpBar } from './components/HelpBar.js';
 export { Menu, type MenuItem, type MenuProps } from './components/Menu.js';
 export { Spinner, type SpinnerProps, type SpinnerType } from './components/Spinner.js';
 export { Shimmer, type ShimmerProps } from './components/Shimmer.js';
-export { ProgressBar, type ProgressBarProps } from './components/ProgressBar.js';
+export { ProgressBar, type ProgressBarProps, type ProgressBarRole, type ProgressBarStyle, type ProgressBarStyles } from './components/ProgressBar.js';
 export { TaskList, type TaskListProps, type TaskItem, type TaskState } from './components/TaskList.js';
 export { Table, type TableProps, type TableColumn, type TableAlign, type TableCellStyle } from './components/Table.js';
 export { Link, type LinkProps } from './components/Link.js';

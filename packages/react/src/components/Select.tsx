@@ -12,6 +12,7 @@ import { useDialog, useDialogHost } from '../hooks/useDialog.js';
 import { DialogHostPresentContext } from '../context/dialogContext.js';
 import { checkboxMarker, type CheckboxFrame } from './checkboxMarker.js';
 import { ListRow } from './ListRow.js';
+import { PALETTE } from '../palette.js';
 
 export type { SelectItem } from '@flowtty/core';
 
@@ -61,8 +62,8 @@ export interface SelectMultipleProps<T> extends SelectBaseProps<T> {
 export type SelectProps<T> = SelectSingleProps<T> | SelectMultipleProps<T>;
 
 // The same band the other fields draw (see TextInput / TextArea).
-const FIELD_BG = 'rgb(211,211,211)';
-const FIELD_FG = 'black';
+const FIELD_BG = PALETTE.fieldBg;
+const FIELD_FG = PALETTE.fieldFg;
 
 // What the field shares with its popup while the popup is open. The popup is a
 // dialog, and a dialog's element is a snapshot: props that change while it is
@@ -199,7 +200,7 @@ export function Select<T>(props: SelectProps<T>): ReactNode {
     >
       <Text color={fg} bold={isFocused} underline={hovered} wrap="truncate">{text}</Text>
       <Box flexGrow={1} flexShrink={1} />
-      <Text color={isFocused ? 'cyan' : fg} bold={isFocused} dim={!isFocused && !band}>{open ? ' ▴' : ' ▾'}</Text>
+      <Text color={isFocused ? PALETTE.focus : fg} bold={isFocused} dim={!isFocused && !band}>{open ? ' ▴' : ' ▾'}</Text>
     </Box>
   );
   // Bare text takes only the room it needs — a filter bar lines several up —

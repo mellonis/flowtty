@@ -8,6 +8,8 @@ import { CopyFeed } from './copyFeed.js';
 import { ScriptedBackend, play, press } from './director.js';
 import { SCRIPT } from './script.js';
 import { SCENES } from './scenes.js';
+import { ChatScene } from './scenes/ChatScene.js';
+import { LayoutScene } from './scenes/LayoutScene.js';
 
 // The script that gets recorded is the script that gets tested: each scene is
 // played into a TestBackend as fast as the app can take it, and has to reach
@@ -155,6 +157,39 @@ describe('showcase', () => {
       await play(backend, [press('down')], { speed: Infinity });
     }
     app.unmount();
+  });
+
+  test('scenes keep text readable on a light terminal: a dark band always sets a light ink', async () => {
+    // Chat: the 'you' message band is dark navy; the message text inside it is white
+    // (in a light terminal the inherited ink would be black on navy).
+    const chat = new TestBackend(FRAME.width, FRAME.height);
+    const rc = await render(<ChatScene />, chat);
+    await flushAsync(chat);
+    const cbuf = chat.lastBuffer!;
+    let questionFg: unknown = null;
+    for (let y = 0; y < cbuf.height && questionFg === null; y++) {
+      for (let x = 0; x < cbuf.width; x++) {
+        const cell = cbuf.get(x, y);
+        if (cell.style.bg === 'rgb(38,48,68)' && cell.char === 'E') { questionFg = cell.style.fg; break; }
+      }
+    }
+    expect(questionFg, 'no "you" message on screen').toBe('white');
+    rc.unmount();
+
+    // Layout: the flexbox boxes are dark; their labels are white.
+    const layout = new TestBackend(FRAME.width, FRAME.height);
+    const rl = await render(<LayoutScene />, layout);
+    await flushAsync(layout);
+    const lbuf = layout.lastBuffer!;
+    let labelFg: unknown = null;
+    for (let y = 0; y < lbuf.height && labelFg === null; y++) {
+      for (let x = 0; x < lbuf.width; x++) {
+        const cell = lbuf.get(x, y);
+        if (cell.style.bg === 'rgb(40,70,110)' && cell.char === 'o') { labelFg = cell.style.fg; break; }
+      }
+    }
+    expect(labelFg, 'no flexbox label on screen').toBe('white');
+    rl.unmount();
   });
 
   test('a terminal smaller than the frame gets a message instead of a broken layout', async () => {

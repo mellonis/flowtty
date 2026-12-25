@@ -6,6 +6,7 @@
 // downgrade and NO_COLOR apply (docs/components.md — markdown colours).
 
 import type { Color } from '@flowtty/core';
+import { PALETTE } from '../../palette.js';
 
 /** A prose element a caller may recolour. Headings past level 3 use `heading3`. */
 export type ProseRole =
@@ -34,15 +35,15 @@ export type ProseColors = Partial<Record<ProseRole, ProseColorOverride>>;
 export type ProsePalette = Readonly<Record<ProseRole, ProseStyle>>;
 
 export const DEFAULT_PROSE_COLORS: ProsePalette = {
-  heading1: { color: 'magenta' },
-  heading2: { color: 'cyan' },
-  heading3: { color: 'blue' },
-  code: { color: 'cyan' },
-  link: { color: 'blue' },
-  listMarker: { color: 'yellow' },
+  heading1: { color: PALETTE.accent },
+  heading2: { color: PALETTE.info },
+  heading3: { color: PALETTE.secondary },
+  code: { color: PALETTE.info },
+  link: { color: PALETTE.link },
+  listMarker: { color: PALETTE.warning },
   // The bar (or the `> ` a source view keeps) says "quoted"; the quoted text
   // itself is dimmed by the layout, not by this role.
-  quote: { color: 'cyan', dim: true },
+  quote: { color: PALETTE.info, dim: true },
 };
 
 /**

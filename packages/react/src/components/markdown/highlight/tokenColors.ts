@@ -4,29 +4,30 @@
 // blocks); an override is the caller's own Color and their own trade.
 
 import type { CodeSeg, SegBuilder, TokenColors, TokenPalette, TokenStyle, TokenType } from './types.js';
+import { PALETTE } from '../../../palette.js';
 
 export const DEFAULT_TOKEN_COLORS: TokenPalette = {
   plain: {},
   // Comments are the one place dim still means "secondary" inside code.
   comment: { dim: true },
-  string: { color: 'green' },
-  number: { color: 'yellow' },
-  keyword: { color: 'magenta' },
-  type: { color: 'blue' },
-  key: { color: 'cyan' },
-  command: { color: 'blue' },
-  property: { color: 'cyan' },
-  selector: { color: 'yellow' },
-  tag: { color: 'blue' },
-  component: { color: 'cyan' },
-  attr: { color: 'yellow' },
-  entity: { color: 'magenta' },
-  directive: { color: 'magenta' },
-  annotation: { color: 'cyan' },
+  string: { color: PALETTE.success },
+  number: { color: PALETTE.warning },
+  keyword: { color: PALETTE.accent },
+  type: { color: PALETTE.secondary },
+  key: { color: PALETTE.info },
+  command: { color: PALETTE.secondary },
+  property: { color: PALETTE.info },
+  selector: { color: PALETTE.warning },
+  tag: { color: PALETTE.secondary },
+  component: { color: PALETTE.info },
+  attr: { color: PALETTE.warning },
+  entity: { color: PALETTE.accent },
+  directive: { color: PALETTE.accent },
+  annotation: { color: PALETTE.info },
   muted: { dim: true },
-  added: { color: 'green' },
-  removed: { color: 'red' },
-  hunk: { color: 'cyan' },
+  added: { color: PALETTE.success },
+  removed: { color: PALETTE.error },
+  hunk: { color: PALETTE.info },
   // The `+` / `-` glyphs carry the meaning; color only reinforces it, so a
   // file header needs no color of its own.
   header: { bold: true },
