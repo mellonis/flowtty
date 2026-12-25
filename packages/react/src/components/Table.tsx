@@ -4,7 +4,7 @@ import { DEFAULT_BORDER_STYLE, GRID_CHARS, fitClusters, graphemes, stringWidth, 
 import { Box } from './base/Box.js';
 import { Text } from './base/Text.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
-import type { Color, Key } from '@flowtty/core';
+import type { Color, Key, ScrollMetrics } from '@flowtty/core';
 
 export type TableAlign = 'left' | 'right' | 'center';
 
@@ -69,6 +69,21 @@ export interface TableProps<T> {
    * handling and passes `selectedIndex`. Place inside a flex column with height.
    */
   scrollable?: boolean;
+  /** When the columns' natural widths exceed the budget, keep those widths and
+   *  scroll horizontally instead of shrinking them with `…`. The caller drives
+   *  `scrollLeft` (clamped by core to `maxScrollLeft`) and reads the range from
+   *  `onScrollMetrics` — like `selectedIndex`, the position is the caller's. */
+  horizontalScroll?: boolean;
+  /** Columns scrolled off the left edge (controlled; horizontalScroll only). */
+  scrollLeft?: number;
+  /** Pin the first column at the left edge while the rest slides under it —
+   *  needs `horizontalScroll`. The pinned column (its header cell, its body
+   *  cells and the rule segments above and below it) is painted a second time,
+   *  un-shifted, over the scrolling grid. */
+  stickyFirstColumn?: boolean;
+  /** Fires every paint with the scroll metrics — the content and viewport
+   *  widths, the effective `scrollLeft` and its maximum (with `horizontalScroll`). */
+  onScrollMetrics?: (metrics: ScrollMetrics) => void;
   /** A click on a data row, with its index into `data`. The header and the
    *  rules report nothing. */
   onRowClick?: (index: number, key: Key) => void;
@@ -157,6 +172,7 @@ export function Table<T>({
   border = DEFAULT_BORDER_STYLE, borderColor,
   cellPadding = 1, showHeader = true, headerColor, headerBold = true,
   width, selectedIndex, scrollable = false, onRowClick,
+  horizontalScroll = false, scrollLeft, stickyFirstColumn = false, onScrollMetrics,
 }: TableProps<T>): ReactNode {
   const term = useTerminalSize();
   const [measured, setMeasured] = useState(0);
@@ -185,9 +201,15 @@ export function Table<T>({
   const verticals = bordered ? ncols + 1 : 0;
   const fixedChrome = verticals + ncols * 2 * pad;
   const contentBudget = Math.max(ncols, budget - fixedChrome);
-  const colWidths = fitColumns(columns, natural, contentBudget);
+  // With horizontalScroll the columns keep their natural widths and the grid
+  // scrolls; without it they shrink to fit the budget, truncating with `…`.
+  const colWidths = horizontalScroll ? natural.slice() : fitColumns(columns, natural, contentBudget);
   // Paddings live in the cell text; the rule segment width per column = content + 2*pad.
   const segWidths = colWidths.map((w) => w + 2 * pad);
+  // The full grid width: what a row box is given explicitly so Yoga reports a
+  // content width wider than the viewport (the scroll range comes from that).
+  const rowWidth = segWidths.reduce((a, b) => a + b, 0) + (bordered ? ncols + 1 : 0);
+  const pinFirst = stickyFirstColumn && horizontalScroll && ncols > 0;
 
   // Highlighted row, clamped into range (-1 = no selection).
   const selIdx = selectedIndex == null ? -1 : Math.max(0, Math.min(data.length - 1, selectedIndex));
@@ -215,6 +237,13 @@ export function Table<T>({
     const right = kind === 'top' ? c.tr : kind === 'bottom' ? c.br : c.tLeft;
     return left + segWidths.map((w) => c.h.repeat(w)).join(mid) + right;
   };
+  // A rule line at an explicit width when horizontally scrolling: a column box
+  // would otherwise stretch the rule's row to the viewport and hide the overflow.
+  const ruleLine = (kind: 'top' | 'mid' | 'bottom'): ReactNode => (
+    horizontalScroll
+      ? <Box width={rowWidth} flexShrink={0}><Text color={borderColor}>{rule(kind)}</Text></Box>
+      : <Text color={borderColor}>{rule(kind)}</Text>
+  );
 
   const padStr = ' '.repeat(pad);
   // `selected` inverts the row's cells and the verticals BETWEEN them, so the
@@ -265,15 +294,50 @@ export function Table<T>({
       onClick,
       onHoverChange: (on: boolean) => setHoveredRow((prev) => (on ? index! : prev === index ? null : prev)),
     };
+    return <Box flexDirection="row" width={horizontalScroll ? rowWidth : undefined} flexShrink={horizontalScroll ? 0 : undefined} {...mouse}>{spans}</Box>;
+  };
+
+  // The pinned first column: the same cell renderer, cut to column 0 — its
+  // outer vertical, its cell, and the vertical that closes it.
+  const pinW = (bordered ? 1 : 0) + (segWidths[0] ?? 0) + (bordered ? 1 : 0);
+  const renderPinRow = (
+    cells: string[], header: boolean, selected = false,
+    styles?: (TableCellStyle | undefined)[],
+    onClick?: (key: Key) => void,
+    index?: number,
+  ): ReactNode => {
+    const hovered = index !== undefined && index === hoveredRow;
+    const content = padStr + fitCell(cells[0] ?? '', colWidths[0]!, columns[0]!.align ?? 'left') + padStr;
+    const st = styles?.[0];
+    const spans: React.ReactNode[] = [];
+    if (bordered) spans.push(<Text key="l" color={borderColor}>{chars!.v}</Text>);
+    spans.push(
+      header
+        ? <Text key="c0" bold={headerBold} color={headerColor}>{content}</Text>
+        : <Text
+            key="c0"
+            bold={selected || st?.bold}
+            inverse={selected}
+            underline={hovered || st?.underline}
+            dim={st?.dim}
+            color={selected ? undefined : st?.color}
+            strikethrough={st?.strikethrough}
+          >{content}</Text>,
+    );
+    if (bordered) spans.push(<Text key="v0" color={borderColor} inverse={selected && ncols > 1}>{chars!.v}</Text>);
+    const mouse = onClick === undefined ? {} : {
+      onClick,
+      onHoverChange: (on: boolean) => setHoveredRow((prev) => (on ? index! : prev === index ? null : prev)),
+    };
     return <Box flexDirection="row" {...mouse}>{spans}</Box>;
   };
 
   const headerCells = columns.map((col) => headerTextOf(col));
   const grid = (
     <>
-      {bordered && <Text color={borderColor}>{rule('top')}</Text>}
+      {bordered && ruleLine('top')}
       {showHeader && renderRow(headerCells, true)}
-      {showHeader && bordered && <Text color={borderColor}>{rule('mid')}</Text>}
+      {showHeader && bordered && ruleLine('mid')}
       {rows.map((row, i) => {
         const abs = renderStart + i;
         const cells = columns.map((col) => cellTextOf(col, row, abs));
@@ -284,7 +348,7 @@ export function Table<T>({
           </React.Fragment>
         );
       })}
-      {bordered && <Text color={borderColor}>{rule('bottom')}</Text>}
+      {bordered && ruleLine('bottom')}
     </>
   );
 
@@ -311,12 +375,40 @@ export function Table<T>({
       selectionScope
       flexGrow={scrollable ? 1 : undefined}
       flexShrink={scrollable ? 1 : undefined}
-      onLayout={measure ? (r) => {
+      onLayout={measure || horizontalScroll ? (r) => {
         if (measureWidth && r.width !== measured) setMeasured(r.width);
         if (scrollable && r.height !== measuredH) setMeasuredH(r.height);
       } : undefined}
+      // A horizontally scrolling grid is wider than its viewport: pin the box
+      // to the budget so the rows overflow (and scroll) instead of stretching
+      // the layout around them.
+      width={horizontalScroll ? budget : undefined}
+      {...(horizontalScroll ? { scrollLeft: scrollLeft ?? 0, onScrollMetrics } : {})}
     >
       {grid}
+      {pinFirst ? (
+        // The pinned column: painted a second time, un-shifted, over the
+        // scrolling grid. An absolute overlay (the viewport is its containing
+        // block), so core neither scrolls it horizontally nor counts it in the
+        // content width — the scroll range stays the full grid's.
+        <Box position="absolute" top={0} left={0} width={pinW} flexDirection="column">
+          {bordered && <Text color={borderColor}>{rule('top').slice(0, pinW)}</Text>}
+          {showHeader && renderPinRow(headerCells, true)}
+          {showHeader && bordered && <Text color={borderColor}>{rule('mid').slice(0, pinW)}</Text>}
+          {rows.map((row, i) => {
+            const abs = renderStart + i;
+            const cells = columns.map((col) => cellTextOf(col, row, abs));
+            const styles = columns.map((col) => col.cellStyle?.(row, abs));
+            return (
+              <React.Fragment key={abs}>
+                {renderPinRow(cells, false, abs === selIdx, styles, onRowClick === undefined ? undefined : (k) => onRowClick(abs, k), abs)}
+              </React.Fragment>
+            );
+          })}
+          {bordered && <Text color={borderColor}>{rule('bottom').slice(0, pinW)}</Text>}
+        </Box>
+      ) : null}
     </Box>
   );
 }
+

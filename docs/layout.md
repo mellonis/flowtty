@@ -234,20 +234,26 @@ Returns the current terminal size; re-renders on `backend.onResize` (a TTY backe
 
 ## Scrolling
 
-`scrollTop` / `scrollBottom` turn a box into a **scroll viewport**: it clips like
-`overflow="hidden"` and paints its flow children shifted by that many rows.
+`scrollTop` / `scrollBottom` / `scrollLeft` turn a box into a **scroll
+viewport**: it clips like `overflow="hidden"` and paints its flow children
+shifted by that many rows / columns.
 
 - `scrollTop={n}` — rows scrolled from the top. `scrollBottom={n}` — rows from the
   END of the content; `scrollBottom={0}` pins the last rows into view.
-- The value is clamped at paint time against the content's *current* height, so a
-  pinned view follows growing content in the same frame — no catch-up repaint.
-  Content shorter than the viewport never scrolls (it sits at the top).
-- `position="absolute"` children are **overlays**: they don't scroll and don't
-  count as content. That is how a scrollbar or a sticky header row is drawn.
-- `onScrollMetrics({ contentHeight, viewportHeight, scrollTop, maxScrollTop })`
-  fires every paint (diff before `setState`, like `onLayout`).
-- A scrolled child's `onLayout` reports its on-screen row (negative once it is
-  above the viewport) and still fires while it is clipped away.
+- `scrollLeft={n}` — columns scrolled from the left edge (there is no right
+  edge twin: the caller clamps against `maxScrollLeft`). Hit-testing and
+  drag-selection shift with the paint, so a click lands on the cell on screen.
+- The values are clamped at paint time against the content's *current* size, so
+  a pinned view follows growing content in the same frame — no catch-up repaint.
+  Content shorter than the viewport never scrolls (it sits at the top/left).
+- `position="absolute"` children are **overlays**: they don't scroll (neither
+  axis) and don't count as content. That is how a scrollbar, a sticky header
+  row, or a pinned first column is drawn.
+- `onScrollMetrics({ contentHeight, viewportHeight, scrollTop, maxScrollTop,
+  contentWidth, viewportWidth, scrollLeft, maxScrollLeft })` fires every paint
+  (diff before `setState`, like `onLayout`).
+- A scrolled child's `onLayout` reports its on-screen row/column (negative once
+  it is above / left of the viewport) and still fires while it is clipped away.
 
 Most apps want the component instead:
 

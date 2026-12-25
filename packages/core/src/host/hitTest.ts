@@ -116,7 +116,8 @@ function walk(
   // the clip.)
   if (empty(childClip) && empty(overlayClip)) { stack.pop(); return; }
 
-  const scrollTop = scrolls ? scrollStateOf(inst, rect).scrollTop : 0;
+  const scroll = scrolls ? scrollStateOf(inst, rect) : { scrollTop: 0, scrollLeft: 0 };
+  const { scrollTop, scrollLeft } = scroll;
 
   let plain = true; // no absolutes, no zIndex: paint order IS child order
   for (const child of inst.children) {
@@ -125,7 +126,7 @@ function walk(
   }
   if (plain) {
     for (const child of inst.children) {
-      if (child.type === 'box') walk(child, rect.left, rect.top - scrollTop, childClip, off, stack, probe);
+      if (child.type === 'box') walk(child, rect.left - scrollLeft, rect.top - scrollTop, childClip, off, stack, probe);
     }
     stack.pop();
     return;
@@ -141,7 +142,7 @@ function walk(
   stackFlow.sort(byZ);
   absolutes.sort(byZ);
 
-  for (const child of stackFlow) walk(child, rect.left, rect.top - scrollTop, childClip, off, stack, probe);
+  for (const child of stackFlow) walk(child, rect.left - scrollLeft, rect.top - scrollTop, childClip, off, stack, probe);
   for (const child of absolutes) walk(child, rect.left, rect.top, overlayClip, off, stack, probe);
   stack.pop();
 }

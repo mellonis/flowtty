@@ -56,29 +56,46 @@ export function rectContains(rect: Rect, x: number, y: number): boolean {
 }
 
 /** A scroll prop turns the box into a scroll viewport: it clips like
- *  `overflow: 'hidden'` and paints its flow children shifted. */
+ *  `overflow: 'hidden'` and paints its flow children shifted (`scrollTop` /
+ *  `scrollBottom` on y, `scrollLeft` on x). */
 export function isScrollViewport(inst: Instance): boolean {
-  return inst.props.scrollTop !== undefined || inst.props.scrollBottom !== undefined;
+  return inst.props.scrollTop !== undefined || inst.props.scrollBottom !== undefined
+    || inst.props.scrollLeft !== undefined;
 }
 
-// Resolve the effective scroll offset against THIS frame's layout, so a pinned
+// Resolve the effective scroll offsets against THIS frame's layout, so a pinned
 // view (scrollBottom: 0) follows growing content without a catch-up frame.
+// Both axes come from the same walk of the flow children: a child can overflow
+// on either (a wide row in a narrow pane, a tall stack in a short one).
 // See docs/layout.md (scrolling).
-export function scrollStateOf(inst: Instance, box: Rect): { scrollTop: number; metrics: ScrollMetrics } {
+export function scrollStateOf(inst: Instance, box: Rect): { scrollTop: number; scrollLeft: number; metrics: ScrollMetrics } {
   const viewport = contentRectOf(inst, box);
-  // Content height = the lowest bottom edge among flow children, measured from
-  // the content rect's top. Absolute children are overlays and don't count.
+  // Content extent = the furthest bottom / right edge among flow children,
+  // measured from the content rect's origin. Absolute children are overlays
+  // and don't count.
   let contentBottom = 0;
+  let contentRight = 0;
   for (const child of inst.children) {
     if (child.type !== 'box' || child.props.position === 'absolute' || child.props.display === 'none') continue;
     const n = child.yogaNode;
     contentBottom = Math.max(contentBottom, n.getComputedTop() + n.getComputedHeight() + n.getComputedMargin(Edge.Bottom));
+    contentRight = Math.max(contentRight, n.getComputedLeft() + n.getComputedWidth() + n.getComputedMargin(Edge.Right));
   }
   const contentHeight = Math.max(0, contentBottom - (viewport.top - box.top));
+  const contentWidth = Math.max(0, contentRight - (viewport.left - box.left));
   const maxScrollTop = Math.max(0, contentHeight - viewport.height);
-  const wanted = inst.props.scrollBottom !== undefined
+  const maxScrollLeft = Math.max(0, contentWidth - viewport.width);
+  const wantedTop = inst.props.scrollBottom !== undefined
     ? maxScrollTop - inst.props.scrollBottom
     : inst.props.scrollTop ?? 0;
-  const scrollTop = Math.max(0, Math.min(maxScrollTop, Math.round(wanted)));
-  return { scrollTop, metrics: { contentHeight, viewportHeight: viewport.height, scrollTop, maxScrollTop } };
+  const scrollTop = Math.max(0, Math.min(maxScrollTop, Math.round(wantedTop)));
+  const scrollLeft = Math.max(0, Math.min(maxScrollLeft, Math.round(inst.props.scrollLeft ?? 0)));
+  return {
+    scrollTop,
+    scrollLeft,
+    metrics: {
+      contentHeight, viewportHeight: viewport.height, scrollTop, maxScrollTop,
+      contentWidth, viewportWidth: viewport.width, scrollLeft, maxScrollLeft,
+    },
+  };
 }

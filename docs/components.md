@@ -347,8 +347,22 @@ without it the table shows no hover.
 `onLayout`, falling back to the terminal width before the first layout) and
 shrinks the widest columns — truncating cells with `…` — so the grid never
 exceeds the available space. Pass `width` to fix the total budget. Columns are
-only shrunk, never stretched. Horizontal scroll for over-wide tables is a
-planned follow-up (it needs a focus + keyboard surface).
+only shrunk, never stretched.
+
+**Horizontal scroll.** `horizontalScroll` keeps the columns' natural widths and
+scrolls instead of shrinking: `scrollLeft` says how many columns are off the
+left edge (controlled, clamped by core to `maxScrollLeft`), `onScrollMetrics`
+gives the range (`contentWidth`, `viewportWidth`, `scrollLeft`, `maxScrollLeft`).
+Add `stickyFirstColumn` to pin the first column at the left edge while the rest
+slides under it — vertical rules, header cell and selected bar included.
+
+```tsx
+<Table data={rows} columns={cols} horizontalScroll scrollLeft={x}
+  stickyFirstColumn onScrollMetrics={setMetrics} />
+```
+
+**Sticky header.** `scrollable` grows into its height and windows the rows
+around `selectedIndex`; the top rule, the header and its rule stay pinned.
 
 **Selection.** A `<Table>` is its own selection scope: a drag that starts in the
 grid is confined to it, so sweeping a column never runs into whatever sits

@@ -12,6 +12,20 @@ the project is still on `1.0.0-alpha`, so any release may change an API.
 
 ### Added
 
+- **`scrollLeft` — horizontal scroll in core.** `BoxProps.scrollLeft` is the x
+  twin of `scrollTop`: a scroll viewport paints its flow children shifted left
+  by that many columns, clipped to the content rect, while its border,
+  background and text stay put; hit-testing and drag-selection shift with it.
+  `ScrollMetrics` gains `contentWidth`, `viewportWidth`, `scrollLeft` and
+  `maxScrollLeft`. `position="absolute"` overlays don't scroll on either axis.
+
+- **`<Table horizontalScroll>` and `stickyFirstColumn`.** `horizontalScroll`
+  keeps the columns' natural widths and scrolls instead of shrinking them with
+  `…` (`scrollLeft`, `onScrollMetrics`); `stickyFirstColumn` pins column 0 at
+  the left edge as an absolute overlay — its rules, header cell and selected
+  bar included — while the rest of the grid slides under it. The sticky header
+  of `scrollable` already existed. Pinned in `Table.spec.tsx`.
+
 - **`<Sparkline>`** — a one-line chart: one block per value, eight heights
   (`▁▂▃▄▅▆▇█`), scaled to its own `min`..`max` unless given, `width` buckets a
   longer series keeping each bucket's peak, `color` inks it. A flat series

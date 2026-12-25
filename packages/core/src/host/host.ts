@@ -208,9 +208,17 @@ export interface BoxProps {
    *  rows into view and keeps them there as content grows. Wins over `scrollTop`
    *  when both are set. */
   scrollBottom?: number;
+  /** Scroll the content left by this many columns (0 = left edge): the
+   *  horizontal twin of `scrollTop`. Setting it makes the box a scroll viewport
+   *  too; flow children are painted (and hit-tested) shifted left by this many
+   *  columns and clipped to the content rect, while the box's own border,
+   *  background and text stay put. `position: 'absolute'` children are overlays
+   *  that neither scroll nor count as content. No `scrollRight` twin: the
+   *  caller clamps against `maxScrollLeft` from `onScrollMetrics`. */
+  scrollLeft?: number;
   /** Fires every paint (diff before setState, like onLayout) with the numbers a
-   *  scrolling component needs: content and viewport heights, the effective
-   *  (clamped) `scrollTop`, and its maximum. */
+   *  scrolling component needs: content and viewport sizes, the effective
+   *  (clamped) `scrollTop` / `scrollLeft`, and their maxima. */
   onScrollMetrics?: (metrics: ScrollMetrics) => void;
   /** Confine a drag-selection that starts inside this box to its content rect —
    *  inside its border and padding, and inside whatever clips it. A pane, a
@@ -249,6 +257,10 @@ export interface ScrollMetrics {
   viewportHeight: number;
   scrollTop: number;
   maxScrollTop: number;
+  contentWidth: number;
+  viewportWidth: number;
+  scrollLeft: number;
+  maxScrollLeft: number;
 }
 
 /** One styled piece of a box's text — see `BoxProps.runs`. */
@@ -368,7 +380,7 @@ export function applyProps(inst: Instance, props: BoxProps, _Yoga: Yoga): void {
   // sticky row): Yoga resolves an absolute child against the nearest non-static
   // ancestor, and with every box static that is the root — so an ancestor's
   // padding would shift the overlay out of the viewport and into its clip.
-  const isViewport = props.scrollTop !== undefined || props.scrollBottom !== undefined;
+  const isViewport = props.scrollTop !== undefined || props.scrollBottom !== undefined || props.scrollLeft !== undefined;
   n.setPositionType(
     props.position === 'absolute' ? PositionType.Absolute
       : isViewport ? PositionType.Relative

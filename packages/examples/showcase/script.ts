@@ -40,7 +40,10 @@ export const SCRIPT: Record<string, Step[]> = {
     ]),
     waitFor('copied'), wait(700),
     press('down'), wait(650), press('down'), wait(650), press('down'), wait(650), press('down'),
-    waitFor('@flowtty/testing'), wait(1300),
+    waitFor('@flowtty/testing'), wait(900),
+    // ←/→ scroll the table horizontally under the pinned `package` column.
+    press('right', {}, 5), waitFor('x=10/'), wait(900),
+    press('left', {}, 5), waitFor('x=0/'), wait(500),
   ],
   progress: [
     press('f4'),

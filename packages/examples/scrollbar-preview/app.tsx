@@ -102,7 +102,10 @@ const ROWS: Row[] = Array.from({ length: 500 }, (_, i) => ({
   line: `12:${String(Math.floor(i / 60) % 60).padStart(2, '0')}:${String(i % 60).padStart(2, '0')} ${MESSAGES[i % MESSAGES.length]!.line}`,
 }));
 
-const EMPTY: ScrollMetrics = { contentHeight: 0, viewportHeight: 0, scrollTop: 0, maxScrollTop: 0 };
+const EMPTY: ScrollMetrics = {
+  contentHeight: 0, viewportHeight: 0, scrollTop: 0, maxScrollTop: 0,
+  contentWidth: 0, viewportWidth: 0, scrollLeft: 0, maxScrollLeft: 0,
+};
 const MINI_HEIGHT = 5;
 
 const nextGlyph = (glyphs: readonly string[], current: string): string =>

@@ -118,6 +118,32 @@ describe('showcase', () => {
     app.unmount();
   }, 20000);
 
+  test('data: ←/→ scrolls the table horizontally, the package column stays pinned', async () => {
+    const inner = new TestBackend(FRAME.width, FRAME.height);
+    const backend = new ScriptedBackend(inner);
+    const app = await render(<App scenes={SCENES} autopilot={new Autopilot('manual')} />, backend);
+    await play(backend, [press('f3')], { speed: Infinity });
+    await flushAsync(inner);
+    expect(inner.lastFrame).toContain('x=0/');
+    expect(inner.lastFrame).toContain('│ package');
+    await play(backend, [press('right', {}, 5)], { speed: Infinity });
+    await flushAsync(inner);
+    const scrolled = inner.lastFrame;
+    // Scrolled: the counter moved, the header's `role` starts mid-word (clipped
+    // under the pinned column), and `package` is still at the left edge.
+    expect(scrolled).toContain('x=10/');
+    expect(scrolled).toContain('│ package');
+    expect(scrolled).toContain('notes');
+    expect(scrolled).not.toContain('│ buffer · layout · paint');
+    // The Markdown pane beside it is untouched by the scroll.
+    expect(scrolled).toContain('## @flowtty/core');
+    await play(backend, [press('left', {}, 5)], { speed: Infinity });
+    await flushAsync(inner);
+    expect(inner.lastFrame).toContain('x=0/');
+    expect(inner.lastFrame).toContain('buffer · layout · paint');
+    app.unmount();
+  }, 20000);
+
   test('progress: every task finishes and the bar fills', async () => {
     const { frame, app } = await playScene('progress');
     expect(frame).toContain('5/5 done');

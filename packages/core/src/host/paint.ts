@@ -395,9 +395,11 @@ function paintInstance(
   // follows growing content without a catch-up frame.
   const scrolls = isScrollViewport(inst);
   let scrollTop = 0;
+  let scrollLeft = 0;
   if (scrolls || inst.props.onScrollMetrics) {
     const state = scrollStateOf(inst, box);
     scrollTop = state.scrollTop;
+    scrollLeft = state.scrollLeft;
     inst.props.onScrollMetrics?.(state.metrics);
   }
 
@@ -424,7 +426,7 @@ function paintInstance(
   const byZ = (a: Instance, b: Instance) => (a.props.zIndex ?? 0) - (b.props.zIndex ?? 0);
   stackFlow.sort(byZ);
   absolutes.sort(byZ);
-  for (const child of stackFlow) paintInstance(child, buffer, box.left, box.top - scrollTop, effectiveBg, childClip, effectiveFg);
+  for (const child of stackFlow) paintInstance(child, buffer, box.left - scrollLeft, box.top - scrollTop, effectiveBg, childClip, effectiveFg);
   // Overlays of a scroll viewport may sit in its padding (a scrollbar in the
   // column reserved by paddingRight), so they clip to the padding box instead.
   const overlayClip = scrolls ? intersectRects(clip, paddingRectOf(inst, box)) : childClip;

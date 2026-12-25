@@ -211,6 +211,78 @@ describe('Table', () => {
     rBot.unmount();
   });
 
+  test('horizontalScroll keeps the natural column widths and shifts the grid by scrollLeft', async () => {
+    type Row = { id: string; name: string; note: string };
+    const rows: Row[] = [
+      { id: 'a1', name: 'alpha', note: 'first note here' },
+      { id: 'b2', name: 'beta', note: 'second note' },
+    ];
+    const cols: TableColumn<Row>[] = [
+      { accessor: 'id', header: 'ID', width: 4 },
+      { accessor: 'name', header: 'Name', width: 8 },
+      { accessor: 'note', header: 'Note', width: 14 },
+    ];
+    const seen: { contentWidth: number; viewportWidth: number; scrollLeft: number; maxScrollLeft: number }[] = [];
+
+    const a = new TestBackend(20, 8);
+    const r1 = await render(<Table data={rows} columns={cols} horizontalScroll scrollLeft={0} onScrollMetrics={(m) => seen.push(m)} />, a);
+    await flushAsync(a);
+    expect(a.lastFrame).toContain('│ ID   │ Name');
+    expect(a.lastFrame).toContain('alpha');
+    // Natural width: 1 + (4+2) + 1 + (8+2) + 1 + (14+2) + 1 = 36 cells; viewport 20.
+    expect(seen.at(-1)).toMatchObject({ contentWidth: 36, viewportWidth: 20, scrollLeft: 0, maxScrollLeft: 16 });
+    r1.unmount();
+
+    const b = new TestBackend(20, 8);
+    const r2 = await render(<Table data={rows} columns={cols} horizontalScroll scrollLeft={5} />, b);
+    await flushAsync(b);
+    // Shifted 5 columns: the ID column is off screen, Name starts visible.
+    expect(b.lastFrame).toContain('Name');
+    expect(b.lastFrame).not.toContain('ID');
+    expect(b.lastFrame).toContain('first');
+    r2.unmount();
+
+    // Without horizontalScroll the table shrinks its (auto-width) columns with …
+    // to fit the 20-cell viewport.
+    const autoCols: TableColumn<Row>[] = [
+      { accessor: 'id', header: 'ID' },
+      { accessor: 'name', header: 'Name' },
+      { accessor: 'note', header: 'Note' },
+    ];
+    const c = new TestBackend(20, 8);
+    const r3 = await render(<Table data={rows} columns={autoCols} />, c);
+    await flushAsync(c);
+    expect(c.lastFrame).toContain('…');
+    r3.unmount();
+  });
+
+  test('stickyFirstColumn pins column 0 at the left while the rest scrolls under it', async () => {
+    type Row = { id: string; name: string; note: string };
+    const rows: Row[] = [{ id: 'a1', name: 'alpha', note: 'first note here' }];
+    const cols: TableColumn<Row>[] = [
+      { accessor: 'id', header: 'ID', width: 4 },
+      { accessor: 'name', header: 'Name', width: 8 },
+      { accessor: 'note', header: 'Note', width: 14 },
+    ];
+    const b = new TestBackend(20, 8);
+    const r = await render(<Table data={rows} columns={cols} horizontalScroll stickyFirstColumn scrollLeft={6} />, b);
+    await flushAsync(b);
+    const top = b.lastFrame.split('\n')[0]!;
+    // The pinned band carries the top-left corner and the ID column's segment.
+    expect(top.slice(0, 8)).toBe('╭──────┬');
+    expect(b.lastFrame).toContain('│ ID   │');
+    expect(b.lastFrame).toContain('│ a1   │');
+    expect(b.lastFrame).toContain('Note');     // the scrolled part is visible
+    r.unmount();
+
+    // stickyFirstColumn without horizontalScroll is a no-op (nothing scrolls).
+    const c = new TestBackend(40, 8);
+    const r2 = await render(<Table data={rows} columns={cols} stickyFirstColumn />, c);
+    await flushAsync(c);
+    expect(c.lastFrame).toContain('│ a1   │ alpha');
+    r2.unmount();
+  });
+
   test('scrollable table fits its allocated height between siblings (flexShrink)', async () => {
     // Regression: with Yoga's flexShrink=0 default the scrollable box would
     // self-stabilize at the full screen height, clipping its own bottom border

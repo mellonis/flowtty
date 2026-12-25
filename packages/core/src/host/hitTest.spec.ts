@@ -111,6 +111,26 @@ test('a scrolled viewport hit-tests its content at the shifted position', async 
   expect(hitTest(c, 1, 0).map((e) => e.inst)).not.toContain(a);
 });
 
+test('a horizontally scrolled viewport hit-tests its content at the shifted column', async () => {
+  const c = await newContainer();
+  // A row of boxes in a 6-wide viewport, 2 columns scrolled off the left edge.
+  const viewport = box(c, { width: 6, height: 1, scrollLeft: 2, flexDirection: 'row' });
+  const cells = ['aa', 'bb', 'cc', 'dd', 'ee', 'ff', 'gg'].map((t) => {
+    const b = box(c, { width: 2, height: 1 }, viewport);
+    text(c, b, t);
+    return b;
+  });
+  const overlay = box(c, { position: 'absolute', top: 0, left: 0, width: 1, height: 1 }, viewport);
+  computeLayout(c, 6, 1);
+  // 2-cell boxes shifted left by 2 columns: boxes[1] ('bb') covers cols 0–1,
+  // boxes[2] ('cc') 2–3, boxes[3] ('dd') 4–5. The overlay at left 0 stays put.
+  expect(hitInst(c, 0, 0)).toBe(overlay);
+  expect(hitInst(c, 1, 0)).toBe(cells[1]);
+  expect(hitInst(c, 2, 0)).toBe(cells[2]);
+  expect(hitInst(c, 5, 0)).toBe(cells[3]);
+  expect(hitTest(c, 1, 0).map((e) => e.inst)).not.toContain(cells[0]);
+});
+
 test('a scroll viewport overlay in the padding column is hittable', async () => {
   const c = await newContainer();
   const viewport = box(c, { width: 10, height: 2, scrollTop: 0, paddingRight: 1, flexDirection: 'column' });
