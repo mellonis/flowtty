@@ -5,7 +5,7 @@ React for the terminal. A `react-reconciler` host over Yoga flexbox lays out
 backend — a full-screen TTY, an inline live region, or an in-memory surface for
 tests.
 
-![The flowtty showcase playing itself: layout, a form, a table with markdown, progress, a chat, dialogs, and snake](docs/showcase.gif)
+![The flowtty showcase playing itself: layout, a form, a table with markdown and horizontal scroll, progress, a chat, dialogs, snake, tabs, a canvas with braille charts, and a T-rex runner](docs/showcase.gif)
 
 > Reconciliation is React's and layout is Yoga's — both proven. flowtty adds what
 > sits between them and the terminal: a cell renderer with frame diffing, the
